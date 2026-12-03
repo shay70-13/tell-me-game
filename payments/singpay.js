@@ -18,12 +18,16 @@ function getSingPayConfig() {
   };
 }
 
-function normalizeGabonMsisdn(rawPhone) {
+function extractGabonEightDigits(rawPhone) {
   let digits = String(rawPhone || '').replace(/\D/g, '');
   if (digits.startsWith('241')) digits = digits.slice(3);
   if (digits.startsWith('0')) digits = digits.slice(1);
-  // SingPay expects 8-digit local or 9-digit with leading 0 (e.g. 062xxxxxx / 074xxxxxx)
-  return digits.length === 8 ? `0${digits}` : digits;
+  return digits;
+}
+
+function normalizeGabonMsisdn(rawPhone) {
+  const eight = extractGabonEightDigits(rawPhone);
+  return eight.length === 8 ? `0${eight}` : eight;
 }
 
 function detectGabonOperator(msisdn) {
@@ -61,22 +65,35 @@ async function singPayRequest(endpoint, method = 'GET', body = null) {
 
 async function initiateUssdPush({ item, phone, operator, reference }) {
   const cfg = getSingPayConfig();
-  const msisdn = normalizeGabonMsisdn(phone);
-  const chosenOp = operator === 'airtel' || operator === 'moov' ? operator : detectGabonOperator(msisdn);
+  const eight = extractGabonEightDigits(phone);
+  const msisdnIntl = `241${eight}`;
+  const msisdnLocal = `0${eight}`;
+  const chosenOp = operator === 'airtel' || operator === 'moov' ? operator : detectGabonOperator(msisdnLocal);
   const endpoint = chosenOp === 'airtel' ? '/74/paiement' : '/62/paiement';
 
-  const payload = {
-    amount: Math.round(item.amountXof),
-    reference,
-    client_msisdn: msisdn,
-    portefeuille: cfg.walletId,
-    isTransfer: false
+  const buildPayload = (msisdnVal) => {
+    const p = {
+      amount: Math.round(item.amountXof),
+      reference,
+      client_msisdn: msisdnVal,
+      portefeuille: cfg.walletId,
+      isTransfer: false
+    };
+    if (cfg.disbursementId) {
+      p.disbursement = cfg.disbursementId;
+    }
+    return p;
   };
-  if (cfg.disbursementId) {
-    payload.disbursement = cfg.disbursementId;
-  }
 
-  const data = await singPayRequest(endpoint, 'POST', payload);
+  let data;
+  try {
+    data = await singPayRequest(endpoint, 'POST', buildPayload(msisdnLocal));
+  } catch (firstErr) {
+    // Fallback to 241XXXXXXXX format if SingPay operator gateway expects international MSISDN
+    data = await singPayRequest(endpoint, 'POST', buildPayload(msisdnIntl)).catch(() => {
+      throw firstErr;
+    });
+  }
   const tx = data.transaction || data;
   const txId = tx._id || tx.id || tx.reference || reference;
 
