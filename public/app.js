@@ -530,7 +530,49 @@ $('btn-close-boutique').addEventListener('click', () => {
   $('boutique-modal').classList.add('hidden');
 });
 
+let selectedSingPayOp = 'moov';
+let ussdPollTimer = null;
+
+function setSingPayOperator(op) {
+  selectedSingPayOp = op;
+  document.querySelectorAll('.op-btn').forEach((b) => b.classList.toggle('active', b.dataset.op === op));
+  $('shop-phone-wrap').classList.toggle('hidden', op === 'ext');
+  if (op === 'moov') $('shop-phone').placeholder = 'Ex: 062 12 34 56';
+  else if (op === 'airtel') $('shop-phone').placeholder = 'Ex: 074 12 34 56';
+
+  if (pendingShopItem) {
+    const label = op === 'moov' ? 'Moov Money' : op === 'airtel' ? 'Airtel Money' : 'SingPay';
+    $('btn-shop-pay-momo').textContent = `💳 Payer ${pendingShopItem.price || ''} (${label})`;
+  }
+}
+
+document.querySelectorAll('.op-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    playSfx('pop');
+    setSingPayOperator(btn.dataset.op);
+  });
+});
+
+// Auto-detect Gabon operator (06x = Moov Money, 07x = Airtel Money)
+$('shop-phone').addEventListener('input', () => {
+  if (selectedSingPayOp === 'ext') return;
+  const digits = $('shop-phone').value.replace(/\D/g, '');
+  if (digits.startsWith('07') || digits.startsWith('7')) {
+    if (selectedSingPayOp !== 'airtel') setSingPayOperator('airtel');
+  } else if (digits.startsWith('06') || digits.startsWith('6')) {
+    if (selectedSingPayOp !== 'moov') setSingPayOperator('moov');
+  }
+});
+
+function stopUssdPolling() {
+  if (ussdPollTimer) {
+    clearInterval(ussdPollTimer);
+    ussdPollTimer = null;
+  }
+}
+
 function openShopModal(item) {
+  stopUssdPolling();
   pendingShopItem = item;
   $('shop-pack-badge').textContent = `${item.badge || 'VIP'} • ${item.price || ''}`;
   $('shop-pack-art').innerHTML =
@@ -546,13 +588,15 @@ function openShopModal(item) {
     $('shop-pack-sample').textContent = `"${item.prompts.confession[0]}"`;
   }
 
-  $('btn-shop-pay-momo').textContent = `💳 Payer ${item.price || ''} (Moov Money)`;
+  $('ussd-wait-box').classList.add('hidden');
+  setSingPayOperator(selectedSingPayOp);
   $('btn-shop-pay-momo').disabled = false;
   $('btn-shop-unlock-coins').classList.toggle('hidden', shopCatalog.configured || item.type === 'coins');
   $('shop-modal').classList.remove('hidden');
 }
 
 function closeShopModal() {
+  stopUssdPolling();
   $('shop-modal').classList.add('hidden');
   pendingShopItem = null;
 }
@@ -560,22 +604,73 @@ function closeShopModal() {
 $('btn-close-shop').addEventListener('click', closeShopModal);
 $('btn-shop-cancel').addEventListener('click', closeShopModal);
 
+function completeVerifiedPurchase(item) {
+  stopUssdPolling();
+  if (item.type === 'pack') {
+    unlockedPacks.add(item.packId || item.id);
+    persistUnlockedPacks();
+    selectedPackId = item.packId || item.id;
+    if (currentRoom && currentRoom.hostId === socket.id) {
+      socket.emit('select_pack', selectedPackId);
+    }
+    showToast(`✅ Paiement SingPay confirmé ! ${item.title} débloqué 🔥`);
+  } else if (item.type === 'coins') {
+    showToast(`✅ Paiement SingPay confirmé ! +${item.coins} 🪙 crédités !`);
+    flyCoinsToWallet(8);
+  }
+  launchConfetti();
+  playSfx('win');
+  renderPacks();
+  closeShopModal();
+}
+
+function startUssdStatusPolling(transactionId, reference, itemId) {
+  stopUssdPolling();
+  let attempts = 0;
+  ussdPollTimer = setInterval(async () => {
+    attempts += 1;
+    if (attempts > 30) {
+      stopUssdPolling();
+      $('ussd-wait-text').textContent = '⏱️ Délai dépassé. Si tu as validé, recharge la page ou réessaie.';
+      $('btn-shop-pay-momo').disabled = false;
+      return;
+    }
+    try {
+      const res = await fetch('/api/payments/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          transactionId,
+          reference,
+          itemId,
+          socketId: socket.id,
+          roomCode: currentRoom?.code || ''
+        })
+      });
+      const data = await res.json();
+      if (data.approved && data.item) {
+        completeVerifiedPurchase(data.item);
+      } else if (data.failed) {
+        stopUssdPolling();
+        $('ussd-wait-text').textContent = '❌ Paiement refusé ou annulé sur le téléphone.';
+        $('btn-shop-pay-momo').disabled = false;
+      }
+    } catch (_) {}
+  }, 3000);
+}
+
 $('btn-shop-pay-momo').addEventListener('click', async () => {
   if (!pendingShopItem) return;
   const phoneRaw = $('shop-phone').value.replace(/\s+/g, '');
-  const country = $('shop-country').value;
-  if (phoneRaw.length < 7) {
-    showToast('Entre ton numéro Moov Money / Mobile Money valide.');
+  if (selectedSingPayOp !== 'ext' && phoneRaw.replace(/\D/g, '').length < 8) {
+    showToast('Entre un numéro Moov Money (06x) ou Airtel Money (07x) valide.');
     $('shop-phone').focus();
     return;
   }
 
-  const dialMap = { bj: '+229', tg: '+228', ci: '+225', bf: '+226', ml: '+223', ne: '+227', sn: '+221' };
-  const phone = phoneRaw.startsWith('+') ? phoneRaw : `${dialMap[country] || '+229'}${phoneRaw}`;
-  const firstname = $('input-name').value.trim() || 'Joueur';
   const payBtn = $('btn-shop-pay-momo');
   payBtn.disabled = true;
-  payBtn.textContent = '⏳ Ouverture FedaPay...';
+  payBtn.textContent = '⏳ Connexion SingPay...';
 
   try {
     const res = await fetch('/api/payments/create', {
@@ -583,41 +678,49 @@ $('btn-shop-pay-momo').addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         itemId: pendingShopItem.id,
-        phone,
-        country,
-        firstname,
+        phone: phoneRaw,
+        operator: selectedSingPayOp,
         roomCode: currentRoom?.code || ''
       })
     });
     const data = await res.json();
     if (!res.ok) {
-      if (data.error === 'FEDAPAY_NOT_CONFIGURED') {
-        showToast('Paiement Moov Money bientôt activé (clé FedaPay à ajouter sur Render).');
+      if (data.error === 'SINGPAY_NOT_CONFIGURED') {
+        showToast('Paiement SingPay prêt ! Ajoute tes clés SingPay sur Render pour encaisser.');
         $('btn-shop-unlock-coins').classList.remove('hidden');
       } else {
-        showToast(data.error || 'Erreur de paiement, réessaie.');
+        showToast(data.error || 'Erreur SingPay, réessaie.');
       }
       payBtn.disabled = false;
-      payBtn.textContent = `💳 Payer ${pendingShopItem.price || ''} (Moov Money)`;
+      setSingPayOperator(selectedSingPayOp);
       return;
     }
 
     try {
       sessionStorage.setItem(
         'tellme_pending_tx',
-        JSON.stringify({ transactionId: data.transactionId, itemId: pendingShopItem.id })
+        JSON.stringify({ transactionId: data.transactionId, reference: data.reference, itemId: pendingShopItem.id })
       );
     } catch (_) {}
 
-    window.location.href = data.checkoutUrl;
+    if (data.mode === 'ext' && data.checkoutUrl) {
+      window.location.href = data.checkoutUrl;
+      return;
+    }
+
+    // Direct USSD Push (Moov Money 62 / Airtel Money 74)
+    $('ussd-wait-box').classList.remove('hidden');
+    $('ussd-wait-text').textContent = data.message || '📲 Valide ton code PIN Mobile Money sur ton téléphone...';
+    payBtn.textContent = '⏳ En attente de validation PIN...';
+    startUssdStatusPolling(data.transactionId, data.reference, pendingShopItem.id);
   } catch (_) {
-    showToast('Erreur réseau vers FedaPay.');
+    showToast('Erreur réseau vers SingPay.');
     payBtn.disabled = false;
-    payBtn.textContent = `💳 Payer ${pendingShopItem.price || ''} (Moov Money)`;
+    setSingPayOperator(selectedSingPayOp);
   }
 });
 
-// Fallback Beta Unlock when FedaPay key isn't set yet
+// Fallback Beta Unlock when SingPay keys aren't set yet
 $('btn-shop-unlock-coins').addEventListener('click', () => {
   if (!pendingShopItem || pendingShopItem.type === 'coins') return;
   unlockedPacks.add(pendingShopItem.id);
@@ -629,50 +732,44 @@ $('btn-shop-unlock-coins').addEventListener('click', () => {
   closeShopModal();
 });
 
-// Verify FedaPay Return (?payment_return=1&id=...)
+// Verify SingPay External Return (?payment_return=1&ref=...)
 async function checkPaymentReturn() {
   const params = new URLSearchParams(window.location.search);
+  if (params.get('payment_error')) {
+    showToast('Paiement SingPay annulé ou échoué.');
+  }
   if (!params.get('payment_return')) return;
 
   let txId = params.get('id') || params.get('transaction_id');
+  let ref = params.get('ref') || params.get('reference');
   let itemId = params.get('item');
   try {
     const saved = JSON.parse(sessionStorage.getItem('tellme_pending_tx') || 'null');
     if (!txId && saved?.transactionId) txId = saved.transactionId;
+    if (!ref && saved?.reference) ref = saved.reference;
     if (!itemId && saved?.itemId) itemId = saved.itemId;
   } catch (_) {}
 
-  if (!txId) return;
+  if (!txId && !ref) return;
   try {
     const res = await fetch('/api/payments/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ transactionId: txId, itemId })
+      body: JSON.stringify({ transactionId: txId, reference: ref, itemId })
     });
     const data = await res.json();
     if (data.approved && data.item) {
-      if (data.item.type === 'pack') {
-        unlockedPacks.add(data.item.packId || data.item.id);
-        persistUnlockedPacks();
-        showToast(`✅ Paiement Moov Money confirmé ! ${data.item.title} débloqué 🔥`);
-      } else if (data.item.type === 'coins') {
-        showToast(`✅ Paiement Moov Money confirmé ! +${data.item.coins} 🪙 crédités !`);
-        flyCoinsToWallet(8);
-      }
-      launchConfetti();
-      playSfx('win');
-      renderPacks();
+      completeVerifiedPurchase(data.item);
       try {
         sessionStorage.removeItem('tellme_pending_tx');
       } catch (_) {}
     } else {
-      showToast('Paiement annulé ou en attente de confirmation Mobile Money.');
+      showToast('Paiement en attente de confirmation SingPay.');
     }
   } catch (_) {
     showToast('Vérification du paiement impossible pour le moment.');
   }
 
-  // Clean query params
   const cleanUrl = window.location.pathname + (params.get('room') ? `?room=${params.get('room')}` : '');
   window.history.replaceState({}, '', cleanUrl);
 }

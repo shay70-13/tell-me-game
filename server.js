@@ -3,7 +3,12 @@ const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
 const { PACKS, COIN_BUNDLES, getShopItemById, BOT_PROFILES, BOT_MESSAGES } = require('./data/packs');
-const { getFedaPayConfig, createCheckoutSession, fetchTransactionStatus } = require('./payments/fedapay');
+const {
+  getSingPayConfig,
+  initiateUssdPush,
+  initiateExternalCheckout,
+  checkTransactionStatus
+} = require('./payments/singpay');
 
 const app = express();
 const server = http.createServer(app);
@@ -26,13 +31,14 @@ app.get('/health', (_req, res) => {
 });
 
 // =========================================================================
-// MONÉTISATION FEDAPAY (Moov Money, MTN MoMo, TMoney, Wave, Cartes — XOF)
+// MONÉTISATION SINGPAY GABON (Moov Money 62, Airtel Money 74, /ext — XAF)
 // =========================================================================
 app.get('/api/shop/catalog', (_req, res) => {
-  const cfg = getFedaPayConfig();
+  const cfg = getSingPayConfig();
   res.json({
+    provider: 'singpay',
+    currency: 'FCFA (XAF)',
     configured: cfg.configured,
-    env: cfg.env,
     coinBundles: COIN_BUNDLES,
     premiumPacks: Object.values(PACKS).filter((p) => p.isPremium)
   });
@@ -40,89 +46,115 @@ app.get('/api/shop/catalog', (_req, res) => {
 
 app.post('/api/payments/create', async (req, res) => {
   try {
-    const { itemId, phone, country, firstname, email, roomCode } = req.body || {};
+    const { itemId, phone, operator, roomCode } = req.body || {};
     const item = getShopItemById(itemId);
     if (!item) {
       return res.status(400).json({ error: 'Article introuvable.' });
     }
 
-    const cfg = getFedaPayConfig();
+    const cfg = getSingPayConfig();
     if (!cfg.configured) {
       return res.status(503).json({
-        error: 'FEDAPAY_NOT_CONFIGURED',
-        message: 'Ajoute ta clé FEDAPAY_SECRET_KEY dans Render pour activer les vrais paiements Moov Money.'
+        error: 'SINGPAY_NOT_CONFIGURED',
+        message: 'Ajoute SINGPAY_CLIENT_ID, SINGPAY_CLIENT_SECRET et SINGPAY_WALLET_ID dans Render pour activer SingPay.'
       });
     }
 
+    const reference = `TM-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
     const origin = `${req.headers['x-forwarded-proto'] || req.protocol}://${req.headers['x-forwarded-host'] || req.get('host')}`;
-    const callbackUrl = `${origin}/?payment_return=1&item=${encodeURIComponent(item.id)}${roomCode ? `&room=${encodeURIComponent(roomCode)}` : ''}`;
 
-    const session = await createCheckoutSession({
-      item,
-      customer: { firstname, email, phone, country },
-      callbackUrl,
-      metadata: {
-        itemId: item.id,
-        roomCode: roomCode || ''
+    let result;
+    if (operator === 'ext') {
+      const successUrl = `${origin}/?payment_return=1&ref=${encodeURIComponent(reference)}&item=${encodeURIComponent(item.id)}${roomCode ? `&room=${encodeURIComponent(roomCode)}` : ''}`;
+      const errorUrl = `${origin}/?payment_error=1${roomCode ? `&room=${encodeURIComponent(roomCode)}` : ''}`;
+      result = await initiateExternalCheckout({
+        item,
+        reference,
+        successUrl,
+        errorUrl,
+        logoUrl: `${origin}/icon.svg`
+      });
+    } else {
+      if (!phone || String(phone).replace(/\D/g, '').length < 8) {
+        return res.status(400).json({ error: 'Entre un numéro Moov Money ou Airtel Money gabonais valide (ex: 062xxxxxx / 074xxxxxx).' });
       }
-    });
+      result = await initiateUssdPush({
+        item,
+        phone,
+        operator,
+        reference
+      });
+    }
 
-    pendingTransactions.set(session.transactionId, {
+    pendingTransactions.set(result.transactionId, {
       itemId: item.id,
+      reference,
+      roomCode: roomCode || '',
+      createdAt: Date.now()
+    });
+    pendingTransactions.set(reference, {
+      itemId: item.id,
+      transactionId: result.transactionId,
+      roomCode: roomCode || '',
       createdAt: Date.now()
     });
 
-    return res.json({
-      transactionId: session.transactionId,
-      checkoutUrl: session.checkoutUrl,
-      env: cfg.env
-    });
+    return res.json(result);
   } catch (err) {
-    console.error('[FedaPay create error]', err.message);
-    return res.status(500).json({ error: err.message || 'Erreur lors de la création du paiement.' });
+    console.error('[SingPay create error]', err.message);
+    return res.status(500).json({ error: err.message || 'Erreur lors de la création du paiement SingPay.' });
   }
 });
 
 app.post('/api/payments/verify', async (req, res) => {
   try {
-    const { transactionId, itemId, socketId, roomCode } = req.body || {};
-    if (!transactionId) {
-      return res.status(400).json({ error: 'transactionId requis.' });
+    const { transactionId, reference, itemId, socketId, roomCode } = req.body || {};
+    const lookupKey = String(transactionId || reference || '');
+    if (!lookupKey) {
+      return res.status(400).json({ error: 'transactionId ou reference requis.' });
     }
 
-    if (redeemedTransactions.has(String(transactionId))) {
+    if (redeemedTransactions.has(lookupKey)) {
       return res.json({
         approved: true,
         alreadyRedeemed: true,
-        item: redeemedTransactions.get(String(transactionId))
+        item: redeemedTransactions.get(lookupKey)
       });
     }
 
-    const tx = await fetchTransactionStatus(String(transactionId));
-    if (tx.status !== 'approved') {
+    const pending = pendingTransactions.get(lookupKey);
+    const tx = await checkTransactionStatus(
+      String(transactionId || pending?.transactionId || reference),
+      reference || pending?.reference || null
+    );
+
+    if (!tx.approved) {
       return res.json({
         approved: false,
-        status: tx.status
+        failed: tx.failed,
+        status: tx.status,
+        result: tx.result
       });
     }
 
-    const resolvedItemId = tx.metadata?.itemId || pendingTransactions.get(String(transactionId))?.itemId || itemId;
+    const resolvedItemId = pending?.itemId || itemId;
     const item = getShopItemById(resolvedItemId);
     if (!item) {
       return res.status(400).json({ error: 'Article acheté introuvable.' });
     }
 
-    redeemedTransactions.set(String(transactionId), item);
-    pendingTransactions.delete(String(transactionId));
+    redeemedTransactions.set(lookupKey, item);
+    if (tx.id) redeemedTransactions.set(tx.id, item);
+    if (tx.reference) redeemedTransactions.set(tx.reference, item);
 
-    // Apply immediately to active room/player if connected
-    if (roomCode && rooms.has(roomCode)) {
-      const room = rooms.get(roomCode);
+    const activeRoomCode = roomCode || pending?.roomCode;
+    if (activeRoomCode && rooms.has(activeRoomCode)) {
+      const room = rooms.get(activeRoomCode);
       if (item.type === 'coins' && socketId) {
         const p = room.players.find((pl) => pl.id === socketId);
         if (p) {
           p.coins += item.coins;
-          addSystemChat(room, `🪙 ${p.name} a rechargé +${item.coins} pièces via Moov Money !`);
+          addSystemChat(room, `🪙 ${p.name} a rechargé +${item.coins} pièces via SingPay !`);
           broadcastRoom(room);
         }
       } else if (item.type === 'pack') {
@@ -134,14 +166,16 @@ app.post('/api/payments/verify', async (req, res) => {
 
     return res.json({ approved: true, item });
   } catch (err) {
-    console.error('[FedaPay verify error]', err.message);
-    return res.status(500).json({ error: err.message || 'Impossible de vérifier le paiement.' });
+    console.error('[SingPay verify error]', err.message);
+    return res.status(500).json({ error: err.message || 'Impossible de vérifier le paiement SingPay.' });
   }
 });
 
-app.post('/api/payments/webhook', (req, res) => {
-  const event = req.body || {};
-  console.log('[FedaPay Webhook]', event?.name || 'event', event?.entity?.id || '');
+// SingPay Server-to-Server Callback URL (configurer sur SingPay: https://tell-me-game.onrender.com/api/payments/callback)
+app.post('/api/payments/callback', (req, res) => {
+  const payload = req.body || {};
+  const tx = payload.transaction || payload;
+  console.log('[SingPay Callback]', tx._id || tx.id || tx.reference, tx.status, tx.result);
   res.status(200).json({ received: true });
 });
 
