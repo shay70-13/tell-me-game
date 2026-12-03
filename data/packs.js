@@ -57,7 +57,8 @@ const PACKS = {
     name: 'Sans Filtre & Crush',
     badge: 'PACK VIP 🔥',
     isPremium: true,
-    price: '2,99 €',
+    amountXof: 1000,
+    price: '1 000 FCFA',
     description: 'Tensions, aveux cachés, regards en coin et défis osés. Parfait pour faire monter la température.',
     prompts: {
       confession: [
@@ -97,7 +98,8 @@ const PACKS = {
     name: 'Vérités Cash',
     badge: 'PACK PRO 😈',
     isPremium: true,
-    price: '1,99 €',
+    amountXof: 500,
+    price: '500 FCFA',
     description: 'Zéro pitié, bluff psychologique et dossiers explosifs entre vrais amis.',
     prompts: {
       confession: [
@@ -174,4 +176,42 @@ const BOT_MESSAGES = [
   "Honnêtement, tu fais genre t'es calme mais je sais très bien que t'es le pire dossier de la bande."
 ];
 
-module.exports = { PACKS, BOT_PROFILES, BOT_MESSAGES };
+const COIN_BUNDLES = [
+  {
+    id: 'coins_500',
+    type: 'coins',
+    title: 'Recharge 500 🪙',
+    coins: 500,
+    amountXof: 200,
+    price: '200 FCFA',
+    tag: 'POPULAIRE'
+  },
+  {
+    id: 'coins_1500',
+    type: 'coins',
+    title: 'Méga Coffre 1 500 🪙',
+    coins: 1500,
+    amountXof: 500,
+    price: '500 FCFA',
+    tag: 'MEILLEURE OFFRE 🔥'
+  }
+];
+
+function getShopItemById(itemId) {
+  const coinBundle = COIN_BUNDLES.find((b) => b.id === itemId);
+  if (coinBundle) return coinBundle;
+  const pack = PACKS[itemId];
+  if (pack && pack.isPremium) {
+    return {
+      id: pack.id,
+      type: 'pack',
+      packId: pack.id,
+      title: `Pack ${pack.name}`,
+      amountXof: pack.amountXof || 500,
+      price: pack.price
+    };
+  }
+  return null;
+}
+
+module.exports = { PACKS, COIN_BUNDLES, getShopItemById, BOT_PROFILES, BOT_MESSAGES };

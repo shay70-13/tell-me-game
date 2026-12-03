@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=6" />
 </head>
 <body>
   <div class="bg-vip"></div>
@@ -94,7 +94,7 @@
     </div>
   </div>
 
-  <!-- Pack Shop / Unlock Modal -->
+  <!-- Pack Shop / Moov Money FedaPay Checkout Modal -->
   <div id="shop-modal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-top">
@@ -108,14 +108,44 @@
           <p id="shop-pack-desc" class="muted"></p>
         </div>
       </div>
-      <div class="shop-preview">
+      <div id="shop-preview-wrap" class="shop-preview">
         <span class="mini-hint">Aperçu exclusif :</span>
         <p id="shop-pack-sample" class="shop-sample-text"></p>
       </div>
+      <div class="momo-form">
+        <label class="field-label">📱 Numéro Moov Money / Mobile Money</label>
+        <div class="momo-row">
+          <select id="shop-country" class="country-select">
+            <option value="bj">🇧🇯 BJ (+229)</option>
+            <option value="tg">🇹🇬 TG (+228)</option>
+            <option value="ci">🇨🇮 CI (+225)</option>
+            <option value="bf">🇧🇫 BF (+226)</option>
+            <option value="ml">🇲🇱 ML (+223)</option>
+            <option value="ne">🇳🇪 NE (+227)</option>
+            <option value="sn">🇸🇳 SN (+221)</option>
+          </select>
+          <input id="shop-phone" type="tel" maxlength="16" placeholder="Ex: 96001122" autocomplete="tel" />
+        </div>
+        <div class="momo-badges">Moov Money • MTN MoMo • Wave • Cartes (via FedaPay)</div>
+      </div>
       <div class="shop-actions">
-        <button id="btn-shop-unlock-coins" class="btn-vip btn-gold-cta btn-lg">🔓 Débloquer pour cette soirée (Gratuit Beta)</button>
+        <button id="btn-shop-pay-momo" class="btn-vip btn-gold-cta btn-lg">💳 Payer par Moov Money</button>
+        <button id="btn-shop-unlock-coins" class="btn-vip btn-ghost btn-sm hidden" style="width:100%;margin-top:8px;">🔓 Essai Gratuit (Clé FedaPay non configurée)</button>
         <button id="btn-shop-cancel" class="btn-vip btn-ghost btn-sm" style="width:100%;margin-top:8px;">Plus tard</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Boutique Pièces & Packs Modal -->
+  <div id="boutique-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-top">
+        <span class="gold-pill">🛒 BOUTIQUE MOOV MONEY</span>
+        <button id="btn-close-boutique" class="icon-btn-sm">✕</button>
+      </div>
+      <h3 style="margin-bottom:4px;">Recharges & Packs VIP</h3>
+      <p class="muted" style="margin-bottom:14px;">Paiement sécurisé par Moov Money, MTN MoMo, Wave ou Carte via FedaPay.</p>
+      <div id="boutique-items" class="boutique-items"></div>
     </div>
   </div>
 
@@ -136,6 +166,7 @@
           <span id="my-coins" class="big-num">120</span> 🪙
           <button id="btn-ad-reward" class="btn-ad" title="Gagner +60 pièces">+60</button>
         </div>
+        <button id="btn-open-boutique" class="icon-btn" title="Boutique Moov Money">🛒</button>
         <button id="btn-help" class="icon-btn" title="Comment jouer ?">?</button>
         <button id="btn-sound" class="icon-btn" title="Son">🔊</button>
         <button id="btn-leave-room" class="icon-btn icon-btn-danger hidden" title="Quitter la partie">🚪</button>
@@ -490,7 +521,7 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="assets.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="assets.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

@@ -1201,3 +1201,85 @@ input[type="text"]:focus, textarea:focus {
   background: #ffffff;
   transform: scale(1.45);
 }
+
+/* ==========================================================================
+   BOUTIQUE MOOV MONEY / FEDAPAY CHECKOUT
+   ========================================================================== */
+.momo-form {
+  margin-bottom: 14px;
+}
+
+.momo-row {
+  display: flex;
+  gap: 8px;
+}
+
+.country-select {
+  background: rgba(7, 10, 30, 0.9);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  color: var(--text);
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 0.86rem;
+  border-radius: 14px;
+  padding: 0 10px;
+  min-height: 48px;
+  outline: none;
+}
+
+.momo-badges {
+  margin-top: 8px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--gold-light);
+  text-align: center;
+  opacity: 0.88;
+}
+
+.boutique-items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.boutique-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--navy-elevated);
+  border: 1.5px solid rgba(245, 197, 66, 0.25);
+  border-radius: 18px;
+  padding: 12px 14px;
+}
+
+.boutique-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.boutique-coin-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(245, 197, 66, 0.25), rgba(124, 58, 237, 0.3));
+  border: 1px solid var(--gold);
+  display: grid;
+  place-items: center;
+  font-size: 1.4rem;
+  flex-shrink: 0;
+}
+
+.boutique-title {
+  font-weight: 800;
+  font-size: 0.95rem;
+}
+
+.boutique-tag {
+  font-size: 0.7rem;
+  font-weight: 900;
+  color: var(--gold-light);
+}

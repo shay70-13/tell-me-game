@@ -6,7 +6,12 @@ let localNewAvatar = AVATAR_ROSTER[1].id;
 let passPhoneRevealedFor = null;
 let selectedPackId = 'soft';
 let unlockedPacks = new Set(['soft', 'custom']);
-let pendingShopPack = null;
+try {
+  const savedPacks = JSON.parse(localStorage.getItem('tellme_unlocked_packs') || '[]');
+  savedPacks.forEach((id) => unlockedPacks.add(id));
+} catch (_) {}
+let shopCatalog = { configured: false, env: 'sandbox', coinBundles: [], premiumPacks: [] };
+let pendingShopItem = null;
 let packsList = [];
 let currentRoom = null;
 let selectedTargetId = null;
@@ -426,33 +431,252 @@ $('btn-ad-reward').addEventListener('click', () => {
   }, 1000);
 });
 
-// Pack Shop Modal
-function openShopModal(pack) {
-  pendingShopPack = pack;
-  $('shop-pack-badge').textContent = `${pack.badge} • ${pack.price || 'VIP'}`;
-  $('shop-pack-art').innerHTML = getPackArtworkSVG(pack.id);
-  $('shop-pack-name').textContent = pack.name;
-  $('shop-pack-desc').textContent = pack.description;
-  $('shop-pack-sample').textContent = `"${pack.prompts?.confession?.[0] || 'Question exclusive VIP...'}"`;
+// =========================================================================
+// BOUTIQUE & PAIEMENT MOOV MONEY (FEDAPAY)
+// =========================================================================
+function persistUnlockedPacks() {
+  try {
+    localStorage.setItem('tellme_unlocked_packs', JSON.stringify(Array.from(unlockedPacks)));
+  } catch (_) {}
+}
+
+async function loadShopCatalog() {
+  try {
+    const res = await fetch('/api/shop/catalog');
+    if (res.ok) {
+      shopCatalog = await res.json();
+    }
+  } catch (_) {}
+}
+loadShopCatalog();
+
+function renderBoutiqueModal() {
+  const container = $('boutique-items');
+  if (!container) return;
+  const coinHtml = (shopCatalog.coinBundles || [])
+    .map(
+      (b) => `
+      <div class="boutique-row">
+        <div class="boutique-left">
+          <div class="boutique-coin-icon">🪙</div>
+          <div>
+            <div class="boutique-title">${b.title}</div>
+            <div class="boutique-tag">${b.tag} • ${b.price}</div>
+          </div>
+        </div>
+        <button type="button" class="btn-vip btn-gold-cta btn-xs" data-buy-coins="${b.id}">${b.price}</button>
+      </div>`
+    )
+    .join('');
+
+  const packsHtml = (packsList.length ? packsList : shopCatalog.premiumPacks || [])
+    .filter((p) => p.isPremium)
+    .map((p) => {
+      const owned = unlockedPacks.has(p.id);
+      return `
+      <div class="boutique-row">
+        <div class="boutique-left">
+          ${getPackArtworkSVG(p.id)}
+          <div>
+            <div class="boutique-title">${p.name}</div>
+            <div class="boutique-tag">${owned ? '✅ DÉBLOQUÉ' : p.badge + ' • ' + p.price}</div>
+          </div>
+        </div>
+        <button type="button" class="btn-vip ${owned ? 'btn-ghost' : 'btn-violet'} btn-xs" data-buy-pack="${p.id}" ${owned ? 'disabled' : ''}>
+          ${owned ? 'Actif' : p.price}
+        </button>
+      </div>`;
+    })
+    .join('');
+
+  container.innerHTML = coinHtml + packsHtml;
+
+  container.querySelectorAll('[data-buy-coins]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const bundle = (shopCatalog.coinBundles || []).find((b) => b.id === btn.dataset.buyCoins);
+      if (!bundle) return;
+      $('boutique-modal').classList.add('hidden');
+      openShopModal({
+        id: bundle.id,
+        type: 'coins',
+        name: bundle.title,
+        badge: bundle.tag,
+        price: bundle.price,
+        description: `Ajoute instantanément +${bundle.coins} pièces 🪙 pour tes Indices, Boucliers et Double Mises !`
+      });
+    });
+  });
+
+  container.querySelectorAll('[data-buy-pack]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pack = (packsList.length ? packsList : shopCatalog.premiumPacks || []).find(
+        (p) => p.id === btn.dataset.buyPack
+      );
+      if (!pack) return;
+      $('boutique-modal').classList.add('hidden');
+      openShopModal({ ...pack, type: 'pack' });
+    });
+  });
+}
+
+$('btn-open-boutique').addEventListener('click', async () => {
+  playSfx('pop');
+  await loadShopCatalog();
+  renderBoutiqueModal();
+  $('boutique-modal').classList.remove('hidden');
+});
+
+$('btn-close-boutique').addEventListener('click', () => {
+  $('boutique-modal').classList.add('hidden');
+});
+
+function openShopModal(item) {
+  pendingShopItem = item;
+  $('shop-pack-badge').textContent = `${item.badge || 'VIP'} • ${item.price || ''}`;
+  $('shop-pack-art').innerHTML =
+    item.type === 'coins'
+      ? '<div class="boutique-coin-icon" style="width:52px;height:52px;font-size:1.7rem;">🪙</div>'
+      : getPackArtworkSVG(item.id);
+  $('shop-pack-name').textContent = item.name;
+  $('shop-pack-desc').textContent = item.description || '';
+
+  const hasSample = Boolean(item.prompts?.confession?.[0]);
+  $('shop-preview-wrap').classList.toggle('hidden', !hasSample);
+  if (hasSample) {
+    $('shop-pack-sample').textContent = `"${item.prompts.confession[0]}"`;
+  }
+
+  $('btn-shop-pay-momo').textContent = `💳 Payer ${item.price || ''} (Moov Money)`;
+  $('btn-shop-pay-momo').disabled = false;
+  $('btn-shop-unlock-coins').classList.toggle('hidden', shopCatalog.configured || item.type === 'coins');
   $('shop-modal').classList.remove('hidden');
 }
 
 function closeShopModal() {
   $('shop-modal').classList.add('hidden');
-  pendingShopPack = null;
+  pendingShopItem = null;
 }
 
 $('btn-close-shop').addEventListener('click', closeShopModal);
 $('btn-shop-cancel').addEventListener('click', closeShopModal);
+
+$('btn-shop-pay-momo').addEventListener('click', async () => {
+  if (!pendingShopItem) return;
+  const phoneRaw = $('shop-phone').value.replace(/\s+/g, '');
+  const country = $('shop-country').value;
+  if (phoneRaw.length < 7) {
+    showToast('Entre ton numéro Moov Money / Mobile Money valide.');
+    $('shop-phone').focus();
+    return;
+  }
+
+  const dialMap = { bj: '+229', tg: '+228', ci: '+225', bf: '+226', ml: '+223', ne: '+227', sn: '+221' };
+  const phone = phoneRaw.startsWith('+') ? phoneRaw : `${dialMap[country] || '+229'}${phoneRaw}`;
+  const firstname = $('input-name').value.trim() || 'Joueur';
+  const payBtn = $('btn-shop-pay-momo');
+  payBtn.disabled = true;
+  payBtn.textContent = '⏳ Ouverture FedaPay...';
+
+  try {
+    const res = await fetch('/api/payments/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        itemId: pendingShopItem.id,
+        phone,
+        country,
+        firstname,
+        roomCode: currentRoom?.code || ''
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      if (data.error === 'FEDAPAY_NOT_CONFIGURED') {
+        showToast('Paiement Moov Money bientôt activé (clé FedaPay à ajouter sur Render).');
+        $('btn-shop-unlock-coins').classList.remove('hidden');
+      } else {
+        showToast(data.error || 'Erreur de paiement, réessaie.');
+      }
+      payBtn.disabled = false;
+      payBtn.textContent = `💳 Payer ${pendingShopItem.price || ''} (Moov Money)`;
+      return;
+    }
+
+    try {
+      sessionStorage.setItem(
+        'tellme_pending_tx',
+        JSON.stringify({ transactionId: data.transactionId, itemId: pendingShopItem.id })
+      );
+    } catch (_) {}
+
+    window.location.href = data.checkoutUrl;
+  } catch (_) {
+    showToast('Erreur réseau vers FedaPay.');
+    payBtn.disabled = false;
+    payBtn.textContent = `💳 Payer ${pendingShopItem.price || ''} (Moov Money)`;
+  }
+});
+
+// Fallback Beta Unlock when FedaPay key isn't set yet
 $('btn-shop-unlock-coins').addEventListener('click', () => {
-  if (!pendingShopPack) return;
-  unlockedPacks.add(pendingShopPack.id);
-  selectedPackId = pendingShopPack.id;
+  if (!pendingShopItem || pendingShopItem.type === 'coins') return;
+  unlockedPacks.add(pendingShopItem.id);
+  persistUnlockedPacks();
+  selectedPackId = pendingShopItem.id;
   socket.emit('select_pack', selectedPackId);
   playSfx('win');
-  showToast(`🔓 Pack "${pendingShopPack.name}" débloqué pour tout le salon !`);
+  showToast(`🔓 Pack "${pendingShopItem.name}" débloqué (mode Beta) !`);
   closeShopModal();
 });
+
+// Verify FedaPay Return (?payment_return=1&id=...)
+async function checkPaymentReturn() {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.get('payment_return')) return;
+
+  let txId = params.get('id') || params.get('transaction_id');
+  let itemId = params.get('item');
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('tellme_pending_tx') || 'null');
+    if (!txId && saved?.transactionId) txId = saved.transactionId;
+    if (!itemId && saved?.itemId) itemId = saved.itemId;
+  } catch (_) {}
+
+  if (!txId) return;
+  try {
+    const res = await fetch('/api/payments/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transactionId: txId, itemId })
+    });
+    const data = await res.json();
+    if (data.approved && data.item) {
+      if (data.item.type === 'pack') {
+        unlockedPacks.add(data.item.packId || data.item.id);
+        persistUnlockedPacks();
+        showToast(`✅ Paiement Moov Money confirmé ! ${data.item.title} débloqué 🔥`);
+      } else if (data.item.type === 'coins') {
+        showToast(`✅ Paiement Moov Money confirmé ! +${data.item.coins} 🪙 crédités !`);
+        flyCoinsToWallet(8);
+      }
+      launchConfetti();
+      playSfx('win');
+      renderPacks();
+      try {
+        sessionStorage.removeItem('tellme_pending_tx');
+      } catch (_) {}
+    } else {
+      showToast('Paiement annulé ou en attente de confirmation Mobile Money.');
+    }
+  } catch (_) {
+    showToast('Vérification du paiement impossible pour le moment.');
+  }
+
+  // Clean query params
+  const cleanUrl = window.location.pathname + (params.get('room') ? `?room=${params.get('room')}` : '');
+  window.history.replaceState({}, '', cleanUrl);
+}
+checkPaymentReturn();
 
 // Lobby Controls
 $('btn-copy-code').addEventListener('click', () => {
@@ -1015,7 +1239,7 @@ function renderPacks() {
       const pack = packsList.find((p) => p.id === card.dataset.pack);
       if (!pack) return;
       if (pack.isPremium && !unlockedPacks.has(pack.id)) {
-        openShopModal(pack);
+        openShopModal({ ...pack, type: 'pack' });
         return;
       }
       selectedPackId = pack.id;

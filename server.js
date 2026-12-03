@@ -2,11 +2,15 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
-const { PACKS, BOT_PROFILES, BOT_MESSAGES } = require('./data/packs');
+const { PACKS, COIN_BUNDLES, getShopItemById, BOT_PROFILES, BOT_MESSAGES } = require('./data/packs');
+const { getFedaPayConfig, createCheckoutSession, fetchTransactionStatus } = require('./payments/fedapay');
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
+
+const redeemedTransactions = new Map();
+const pendingTransactions = new Map();
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.json());
@@ -19,6 +23,126 @@ app.get('/health', (_req, res) => {
     activeRooms: rooms.size,
     uptimeSec: Math.round(process.uptime())
   });
+});
+
+// =========================================================================
+// MONÉTISATION FEDAPAY (Moov Money, MTN MoMo, TMoney, Wave, Cartes — XOF)
+// =========================================================================
+app.get('/api/shop/catalog', (_req, res) => {
+  const cfg = getFedaPayConfig();
+  res.json({
+    configured: cfg.configured,
+    env: cfg.env,
+    coinBundles: COIN_BUNDLES,
+    premiumPacks: Object.values(PACKS).filter((p) => p.isPremium)
+  });
+});
+
+app.post('/api/payments/create', async (req, res) => {
+  try {
+    const { itemId, phone, country, firstname, email, roomCode } = req.body || {};
+    const item = getShopItemById(itemId);
+    if (!item) {
+      return res.status(400).json({ error: 'Article introuvable.' });
+    }
+
+    const cfg = getFedaPayConfig();
+    if (!cfg.configured) {
+      return res.status(503).json({
+        error: 'FEDAPAY_NOT_CONFIGURED',
+        message: 'Ajoute ta clé FEDAPAY_SECRET_KEY dans Render pour activer les vrais paiements Moov Money.'
+      });
+    }
+
+    const origin = `${req.headers['x-forwarded-proto'] || req.protocol}://${req.headers['x-forwarded-host'] || req.get('host')}`;
+    const callbackUrl = `${origin}/?payment_return=1&item=${encodeURIComponent(item.id)}${roomCode ? `&room=${encodeURIComponent(roomCode)}` : ''}`;
+
+    const session = await createCheckoutSession({
+      item,
+      customer: { firstname, email, phone, country },
+      callbackUrl,
+      metadata: {
+        itemId: item.id,
+        roomCode: roomCode || ''
+      }
+    });
+
+    pendingTransactions.set(session.transactionId, {
+      itemId: item.id,
+      createdAt: Date.now()
+    });
+
+    return res.json({
+      transactionId: session.transactionId,
+      checkoutUrl: session.checkoutUrl,
+      env: cfg.env
+    });
+  } catch (err) {
+    console.error('[FedaPay create error]', err.message);
+    return res.status(500).json({ error: err.message || 'Erreur lors de la création du paiement.' });
+  }
+});
+
+app.post('/api/payments/verify', async (req, res) => {
+  try {
+    const { transactionId, itemId, socketId, roomCode } = req.body || {};
+    if (!transactionId) {
+      return res.status(400).json({ error: 'transactionId requis.' });
+    }
+
+    if (redeemedTransactions.has(String(transactionId))) {
+      return res.json({
+        approved: true,
+        alreadyRedeemed: true,
+        item: redeemedTransactions.get(String(transactionId))
+      });
+    }
+
+    const tx = await fetchTransactionStatus(String(transactionId));
+    if (tx.status !== 'approved') {
+      return res.json({
+        approved: false,
+        status: tx.status
+      });
+    }
+
+    const resolvedItemId = tx.metadata?.itemId || pendingTransactions.get(String(transactionId))?.itemId || itemId;
+    const item = getShopItemById(resolvedItemId);
+    if (!item) {
+      return res.status(400).json({ error: 'Article acheté introuvable.' });
+    }
+
+    redeemedTransactions.set(String(transactionId), item);
+    pendingTransactions.delete(String(transactionId));
+
+    // Apply immediately to active room/player if connected
+    if (roomCode && rooms.has(roomCode)) {
+      const room = rooms.get(roomCode);
+      if (item.type === 'coins' && socketId) {
+        const p = room.players.find((pl) => pl.id === socketId);
+        if (p) {
+          p.coins += item.coins;
+          addSystemChat(room, `🪙 ${p.name} a rechargé +${item.coins} pièces via Moov Money !`);
+          broadcastRoom(room);
+        }
+      } else if (item.type === 'pack') {
+        room.packId = item.packId;
+        addSystemChat(room, `👑 Pack VIP "${item.title}" débloqué pour tout le salon !`);
+        broadcastRoom(room);
+      }
+    }
+
+    return res.json({ approved: true, item });
+  } catch (err) {
+    console.error('[FedaPay verify error]', err.message);
+    return res.status(500).json({ error: err.message || 'Impossible de vérifier le paiement.' });
+  }
+});
+
+app.post('/api/payments/webhook', (req, res) => {
+  const event = req.body || {};
+  console.log('[FedaPay Webhook]', event?.name || 'event', event?.entity?.id || '');
+  res.status(200).json({ received: true });
 });
 
 const rooms = new Map();
