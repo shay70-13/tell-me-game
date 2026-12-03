@@ -12,7 +12,9 @@ const {
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server);
+const io = new Server(server, {
+  maxHttpBufferSize: 1e6
+});
 
 const redeemedTransactions = new Map();
 const pendingTransactions = new Map();
@@ -1055,6 +1057,31 @@ io.on('connection', (socket) => {
       text: msg.trim().slice(0, 140),
       time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
     });
+    if (room.chat.length > 35) room.chat = room.chat.slice(-30);
+    broadcastRoom(room);
+  });
+
+  socket.on('send_voice_note', ({ audioDataUrl, durationSec }) => {
+    const room = rooms.get(socket.data.roomCode);
+    if (!room || typeof audioDataUrl !== 'string') return;
+    if (!audioDataUrl.startsWith('data:audio/') || audioDataUrl.length > 750000) {
+      socket.emit('error_msg', 'Note vocale trop longue (15s max).');
+      return;
+    }
+    const senderObj = socket.data.isSpectator
+      ? room.spectators.find((s) => s.id === socket.id)
+      : room.players.find((p) => p.id === socket.id);
+    if (!senderObj) return;
+
+    room.chat.push({
+      id: Date.now() + Math.random(),
+      sender: socket.data.isSpectator ? `${senderObj.name} (Stream)` : senderObj.name,
+      avatar: senderObj.avatar,
+      audio: audioDataUrl,
+      durationSec: Math.min(15, Math.max(1, Math.round(Number(durationSec) || 1))),
+      time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    });
+    if (room.chat.length > 35) room.chat = room.chat.slice(-30);
     broadcastRoom(room);
   });
 

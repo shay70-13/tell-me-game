@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=10" />
+  <link rel="stylesheet" href="style.css?v=11" />
 </head>
 <body>
   <div class="bg-vip"></div>
@@ -527,6 +527,7 @@
             <h3>💬 Chat</h3>
             <div id="chat-messages" class="chat-messages"></div>
             <form id="chat-form" class="chat-form">
+              <button type="button" id="btn-record-voice" class="btn-mic" title="Note vocale (15s max)">🎤</button>
               <input id="chat-input" type="text" maxlength="140" placeholder="Bluffe ou balance..." />
               <button type="submit" class="btn-vip btn-violet btn-xs">Envoyer</button>
             </form>
@@ -542,7 +543,7 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="assets.js?v=10"></script>
-  <script src="app.js?v=10"></script>
+  <script src="assets.js?v=11"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>

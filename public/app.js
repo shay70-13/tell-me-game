@@ -1171,7 +1171,88 @@ $('btn-share-recap').addEventListener('click', () => {
   showToast('Récap texte copié ! Colle-le sur WhatsApp 📸');
 });
 
-// Chat & Mobile Bottom Sheet
+// Chat & Voice Notes & Mobile Bottom Sheet
+let voiceRecorder = null;
+let voiceChunks = [];
+let voiceStream = null;
+let voiceTimer = null;
+let voiceSeconds = 0;
+let lastRenderedChatKey = '';
+
+function resetVoiceButton() {
+  const btn = $('btn-record-voice');
+  btn.classList.remove('recording');
+  btn.textContent = '🎤';
+  clearInterval(voiceTimer);
+  voiceTimer = null;
+  voiceSeconds = 0;
+  if (voiceStream) {
+    voiceStream.getTracks().forEach((t) => t.stop());
+    voiceStream = null;
+  }
+}
+
+$('btn-record-voice').addEventListener('click', async () => {
+  if (voiceRecorder && voiceRecorder.state === 'recording') {
+    voiceRecorder.stop();
+    return;
+  }
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+    showToast('Ton navigateur ne supporte pas les notes vocales.');
+    return;
+  }
+
+  try {
+    voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mimeCandidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+    const supportedMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m));
+    voiceChunks = [];
+    voiceSeconds = 0;
+
+    voiceRecorder = supportedMime
+      ? new MediaRecorder(voiceStream, { mimeType: supportedMime, audioBitsPerSecond: 32000 })
+      : new MediaRecorder(voiceStream);
+
+    voiceRecorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) voiceChunks.push(e.data);
+    };
+
+    voiceRecorder.onstop = () => {
+      const durationSec = Math.max(1, voiceSeconds);
+      const blob = new Blob(voiceChunks, { type: voiceRecorder.mimeType || 'audio/webm' });
+      resetVoiceButton();
+      if (blob.size < 200) return;
+
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === 'string') {
+          socket.emit('send_voice_note', { audioDataUrl: reader.result, durationSec });
+          playSfx('pop');
+        }
+      };
+      reader.readAsDataURL(blob);
+    };
+
+    voiceRecorder.start();
+    const btn = $('btn-record-voice');
+    btn.classList.add('recording');
+    btn.textContent = '⏹ 0s';
+    playSfx('pop');
+
+    voiceTimer = setInterval(() => {
+      voiceSeconds += 1;
+      btn.textContent = `⏹ ${voiceSeconds}s`;
+      if (voiceSeconds >= 15 && voiceRecorder && voiceRecorder.state === 'recording') {
+        voiceRecorder.stop();
+      }
+    }, 1000);
+  } catch (_) {
+    resetVoiceButton();
+    showToast('Autorise le micro pour envoyer une note vocale 🎤');
+  }
+});
+
 $('chat-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const msg = $('chat-input').value.trim();
@@ -1440,16 +1521,32 @@ function renderGame(room, me, isHost) {
     )
     .join('');
 
-  // Chat
+  // Chat (with voice notes — only re-render when messages change so playing audio never cuts!)
   const chatEl = $('chat-messages');
-  chatEl.innerHTML = room.chat
-    .map((c) =>
-      c.system
-        ? `<div class="chat-msg system">${c.text}</div>`
-        : `<div class="chat-msg"><strong>${c.sender}:</strong> ${c.text}</div>`
-    )
-    .join('');
-  chatEl.scrollTop = chatEl.scrollHeight;
+  const chatKey = `${room.code}:${room.chat.length}:${room.chat[room.chat.length - 1]?.id || ''}`;
+  if (chatKey !== lastRenderedChatKey) {
+    lastRenderedChatKey = chatKey;
+    chatEl.innerHTML = room.chat
+      .map((c) => {
+        if (c.system) {
+          return `<div class="chat-msg system">${c.text}</div>`;
+        }
+        if (c.audio) {
+          const sec = String(c.durationSec || 1).padStart(2, '0');
+          return `
+            <div class="chat-msg voice-msg">
+              <div class="voice-meta">
+                <strong>🎤 ${c.sender}</strong>
+                <span>0:${sec}</span>
+              </div>
+              <audio class="voice-player" controls preload="metadata" src="${c.audio}"></audio>
+            </div>`;
+        }
+        return `<div class="chat-msg"><strong>${c.sender}:</strong> ${c.text}</div>`;
+      })
+      .join('');
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
 
   // PHASE: WRITING
   if (room.phase === 'writing') {
