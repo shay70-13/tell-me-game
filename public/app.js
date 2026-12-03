@@ -1095,14 +1095,17 @@ async function exportStoryPNG() {
     ry += 102;
   });
 
-  // Viral Footer Watermark
+  // Viral Footer Watermark + Gabao Vision
   ctx.textAlign = 'center';
   ctx.fillStyle = '#A6B0D8';
-  ctx.font = '700 28px "Nunito", sans-serif';
-  ctx.fillText('Balance tes secrets. Bluffe tes potes.', 540, 1775);
+  ctx.font = '700 26px "Nunito", sans-serif';
+  ctx.fillText('Balance tes secrets. Bluffe tes potes.', 540, 1756);
   ctx.fillStyle = '#FFD97A';
   ctx.font = '800 32px "Fredoka", sans-serif';
-  ctx.fillText(`Joue sur TELL ME  •  CODE ${currentRoom.code}`, 540, 1818);
+  ctx.fillText(`Joue sur TELL ME  •  CODE ${currentRoom.code}`, 540, 1798);
+  ctx.fillStyle = '#38BDF8';
+  ctx.font = '800 24px "Nunito", sans-serif';
+  ctx.fillText('Propulsé par GABAO VISION — Imaginer aujourd’hui. Construire demain.', 540, 1834);
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) return;
