@@ -9,6 +9,17 @@ const server = http.createServer(app);
 const io = new Server(server);
 
 app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.json());
+
+// Lightweight health check for anti-sleep pings (Cron-job.org / UptimeRobot / GitHub Actions)
+app.get('/health', (_req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    game: 'tell-me',
+    activeRooms: rooms.size,
+    uptimeSec: Math.round(process.uptime())
+  });
+});
 
 const rooms = new Map();
 
