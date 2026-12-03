@@ -102,6 +102,12 @@ app.post('/api/payments/create', async (req, res) => {
     return res.json(result);
   } catch (err) {
     console.error('[SingPay create error]', err.message);
+    if (err.message === 'SINGPAY_PENDING') {
+      return res.status(503).json({
+        error: 'SINGPAY_PENDING',
+        message: 'Paiement Mobile Money bientôt disponible !'
+      });
+    }
     return res.status(500).json({ error: err.message || 'Erreur lors de la création du paiement SingPay.' });
   }
 });

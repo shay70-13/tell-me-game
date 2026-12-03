@@ -685,11 +685,14 @@ $('btn-shop-pay-momo').addEventListener('click', async () => {
     });
     const data = await res.json();
     if (!res.ok) {
-      if (data.error === 'SINGPAY_NOT_CONFIGURED') {
-        showToast('Paiement SingPay prêt ! Ajoute tes clés SingPay sur Render pour encaisser.');
-        $('btn-shop-unlock-coins').classList.remove('hidden');
+      if (data.error === 'SINGPAY_NOT_CONFIGURED' || data.error === 'SINGPAY_PENDING') {
+        showToast('⏳ Paiement Mobile Money bientôt disponible !');
+        if (pendingShopItem.type === 'pack') {
+          $('btn-shop-unlock-coins').textContent = '🎁 Débloquer gratuitement (Offre Lancement)';
+          $('btn-shop-unlock-coins').classList.remove('hidden');
+        }
       } else {
-        showToast(data.error || 'Erreur SingPay, réessaie.');
+        showToast(data.error || 'Paiement indisponible pour le moment, réessaie.');
       }
       payBtn.disabled = false;
       setSingPayOperator(selectedSingPayOp);

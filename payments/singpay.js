@@ -57,7 +57,10 @@ async function singPayRequest(endpoint, method = 'GET', body = null) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const msg = data?.status?.message || data?.message || data?.error || `Erreur SingPay (${res.status})`;
+    if (res.status === 401 || res.status === 403) {
+      throw new Error('SINGPAY_PENDING');
+    }
+    const msg = data?.status?.message || data?.message || data?.error || `Service de paiement momentanément indisponible.`;
     throw new Error(msg);
   }
   return data;
