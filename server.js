@@ -2,7 +2,7 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
-const { PACKS, COIN_BUNDLES, getShopItemById, BOT_PROFILES, BOT_MESSAGES } = require('./data/packs');
+const { PACKS, COIN_BUNDLES, getShopItemById, BOT_PROFILES, BOT_MESSAGES, BOT_AVEUX } = require('./data/packs');
 const {
   getSingPayConfig,
   initiateUssdPush,
@@ -281,13 +281,15 @@ function scheduleBotSubmissions(room) {
 
       const possibleTargets = room.players.filter((p) => p.id !== bot.id);
       const target = pickRandom(possibleTargets);
-      const categories = ['confession', 'action', 'word'];
+      const categories = ['confession', 'action', 'word', 'aveu'];
       const category = room.isTutorialRound ? 'confession' : pickRandom(categories);
       const text = room.isTutorialRound
         ? `Franchement ${target.name}, t'es la personne qui met le plus d'ambiance ici sans forcer.`
+        : category === 'aveu'
+        ? pickRandom(BOT_AVEUX)
         : pickRandom(BOT_MESSAGES);
 
-      submitMessageForPlayer(room, bot, target.id, category, text);
+      submitMessageForPlayer(room, bot, category === 'aveu' ? null : target.id, category, text);
     }, 1200 + idx * 900);
   });
 }
@@ -296,15 +298,19 @@ function submitMessageForPlayer(room, player, targetId, category, text) {
   if (room.phase !== 'writing') return;
   if (room.submissions.some((s) => s.authorId === player.id)) return;
 
-  const target = room.players.find((p) => p.id === targetId);
-  if (!target) return;
+  const isSelfConfession = category === 'aveu';
+  let target = null;
+  if (!isSelfConfession) {
+    target = room.players.find((p) => p.id === targetId);
+    if (!target) return;
+    target.timesTargeted += 1;
+  }
 
-  target.timesTargeted += 1;
   room.submissions.push({
     id: `${player.id}-${Date.now()}`,
     authorId: player.id,
     authorName: player.name,
-    targetId: target.id,
+    targetId: target ? target.id : null,
     category: category || 'confession',
     text: text.trim().slice(0, 220),
     hintRevealed: false
@@ -405,11 +411,22 @@ function resolveVoteVerdict(room) {
     }
   });
 
-  const targetGuessedRight = room.votes[target.id] === author.id;
+  const targetGuessedRight = target ? room.votes[target.id] === author.id : false;
   const authorCaught = targetGuessedRight || correctVoters.length >= Math.ceil((room.players.length - 1) / 2);
 
   let pointsAwarded = [];
   let dare = null;
+
+  // Choose who gets the dare if the author bluffs successfully
+  let bluffVictim = target;
+  if (!bluffVictim) {
+    const wrongVoterIds = Object.keys(room.votes).filter(
+      (vid) => vid !== author.id && room.votes[vid] !== author.id
+    );
+    const wrongPlayers = room.players.filter((p) => wrongVoterIds.includes(p.id));
+    const nonAuthors = room.players.filter((p) => p.id !== author.id);
+    bluffVictim = pickRandom(wrongPlayers.length ? wrongPlayers : nonAuthors) || author;
+  }
 
   if (authorCaught) {
     correctVoters.forEach((vid) => {
@@ -447,26 +464,28 @@ function resolveVoteVerdict(room) {
     author.coins += 60;
     author.bluffsWon += 1;
     pointsAwarded.push({ name: author.name, delta: '+200 pts (Bluff parfait !)' });
-    if (target.hasShield) {
-      target.hasShield = false;
+    if (bluffVictim.hasShield) {
+      bluffVictim.hasShield = false;
       dare = {
-        victimId: target.id,
-        victimName: target.name,
-        victimAvatar: target.avatar,
+        victimId: bluffVictim.id,
+        victimName: bluffVictim.name,
+        victimAvatar: bluffVictim.avatar,
         shieldBlocked: true,
-        reason: `${author.name} a bluffé tout le monde... mais ${target.name} avait un Bouclier 🛡️ !`,
+        reason: `${author.name} a bluffé tout le monde... mais ${bluffVictim.name} avait un Bouclier 🛡️ !`,
         text: 'Gage annulé par le Bouclier Anti-Gage !'
       };
-      addSystemChat(room, `🛡️ ${target.name} a bloqué le gage grâce à son Bouclier !`);
+      addSystemChat(room, `🛡️ ${bluffVictim.name} a bloqué le gage grâce à son Bouclier !`);
     } else {
       dare = {
-        victimId: target.id,
-        victimName: target.name,
-        victimAvatar: target.avatar,
-        reason: `${author.name} a bluffé tout le monde ! ${target.name} prend le gage.`,
+        victimId: bluffVictim.id,
+        victimName: bluffVictim.name,
+        victimAvatar: bluffVictim.avatar,
+        reason: target
+          ? `${author.name} a bluffé tout le monde ! ${bluffVictim.name} prend le gage.`
+          : `${author.name} a bluffé le groupe sur sa Confession ! ${bluffVictim.name} s'est trompé(e) et prend le gage.`,
         text: pickRandom(darePool)
       };
-      addSystemChat(room, `🎭 Bluff parfait de ${author.name} (+200 pts) ! ${target.name} prend le gage.`);
+      addSystemChat(room, `🎭 Bluff parfait de ${author.name} (+200 pts) ! ${bluffVictim.name} prend le gage.`);
     }
   }
 
@@ -478,7 +497,7 @@ function resolveVoteVerdict(room) {
   room.allRevealedHistory.push({
     text: reveal.text,
     authorName: author.name,
-    targetName: target.name,
+    targetName: target ? target.name : 'Tout le groupe',
     bluffed: !authorCaught
   });
 
@@ -487,7 +506,7 @@ function resolveVoteVerdict(room) {
     authorId: author.id,
     authorName: author.name,
     authorAvatar: author.avatar,
-    targetName: target.name,
+    targetName: target ? target.name : 'Tout le groupe',
     authorCaught,
     correctCount: correctVoters.length,
     pointsAwarded,
@@ -921,6 +940,25 @@ io.on('connection', (socket) => {
     player.coins -= 40;
     player.doubleBet = true;
     addSystemChat(room, `⚡ ${player.name} a activé la Double Mise sur ce vote !`);
+    broadcastRoom(room);
+  });
+
+  socket.on('reroll_dare', () => {
+    const room = rooms.get(socket.data.roomCode);
+    if (!room || room.phase !== 'verdict' || !room.verdict?.dare || room.verdict.dare.shieldBlocked) return;
+    const victim = room.players.find((p) => p.id === room.verdict.dare.victimId);
+    if (!victim) return;
+    const canAct = victim.id === socket.id || (room.hostId === socket.id && victim.isLocal);
+    if (!canAct || victim.coins < 30) return;
+
+    const pack = PACKS[room.packId] || PACKS.soft;
+    const darePool = room.packId === 'custom' && room.customDares.length ? room.customDares : pack.dares;
+    const alternatives = darePool.filter((d) => d !== room.verdict.dare.text);
+    const nextDare = pickRandom(alternatives.length ? alternatives : darePool);
+
+    victim.coins -= 30;
+    room.verdict.dare.text = nextDare;
+    addSystemChat(room, `🎲 ${victim.name} a payé 30 🪙 pour tirer un autre gage !`);
     broadcastRoom(room);
   });
 

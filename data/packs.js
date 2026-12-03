@@ -4,51 +4,59 @@ const PACKS = {
     name: 'Soirée Potes',
     badge: 'GRATUIT',
     isPremium: false,
-    description: 'L’essentiel pour briser la glace, balancer des dossiers et tester tes potes.',
+    description: 'Dossiers chauds, appels piégés, confessions choc et fous rires garantis entre potes.',
     prompts: {
       confession: [
         "J'ai toujours voulu te dire que la première fois que je t'ai vu(e), je me suis dit...",
-        "Le truc que j'admire le plus chez toi en secret, c'est...",
-        "Si je devais être coincé(e) sur une île déserte avec toi, je...",
-        "Mon plus gros dossier sur toi que je n'ai jamais raconté..."
+        "Le truc que tout le monde remarque chez toi mais que personne n'ose te dire...",
+        "Mon plus gros dossier sur toi que j'ai gardé secret jusqu'à ce soir...",
+        "La vraie raison pour laquelle je me méfie parfois de toi..."
       ],
       action: [
-        "J'aimerais trop qu'on fasse un road-trip ensemble juste pour...",
-        "Si on échangeait nos téléphones pendant 10 minutes, la première chose que je ferais c'est...",
-        "Le défi que je rêve de te voir réaliser ce soir..."
+        "Si j'avais ton téléphone déverrouillé pendant 2 minutes, la première chose que je regarderais c'est...",
+        "Le défi complètement fou que je rêve de te voir faire ce soir...",
+        "L'endroit le plus improbable où je nous vois finir une soirée ensemble..."
       ],
       word: [
-        "En un mot, l'énergie que tu dégages quand tu arrives en soirée...",
-        "Ton plus gros défaut qui te rend attachant(e)..."
+        "En une phrase cash, l'image que tu donnes avant qu'on te connaisse vraiment...",
+        "Ton plus gros red flag en amitié ou en soirée..."
+      ],
+      aveu: [
+        "Je confesse que j'ai déjà menti à tout le groupe pour esquiver une sortie parce qu'en vrai...",
+        "Je confesse que la plus grosse bêtise que j'ai cachée à ma famille jusqu'à aujourd'hui, c'est...",
+        "Je confesse que j'ai déjà espionné le téléphone ou les DM de quelqu'un et j'ai découvert...",
+        "Je confesse que le truc le plus gênant dans mon historique de recherche cette semaine, c'est..."
       ]
     },
     dares: [
-      "Envoie un message vocal de 5 secondes en imitant une pub de parfum de luxe.",
-      "Laisse le groupe choisir ton nouveau surnom pour le reste de la partie.",
-      "Montre la 3ème photo de ta galerie (ou décris-la sans mentir pendant 10 secondes).",
-      "Fais un compliment ultra dramatique au joueur à ta gauche dans la liste.",
-      "Avoue ton dernier mensonge (même petit) à voix haute ou dans le chat."
+      "Appelle le 4ème contact de tes appels récents en haut-parleur, dis-lui « Cache tout, ils ont tout découvert ! » et tiens 10 secondes sans rire.",
+      "Déverrouille ton téléphone et montre tes 5 dernières recherches TikTok, Insta ou Google à tout le groupe !",
+      "Laisse le groupe poster une Story WhatsApp ou Snap sur ton compte pendant 30 minutes (interdit de préciser que c'est un gage !).",
+      "Envoie « Faut vraiment qu'on parle toi et moi 👀 » à la 3ème personne de tes discussions WhatsApp et lis sa réponse en direct.",
+      "Montre la toute dernière capture d'écran de ta galerie photo sans tricher — sinon double gage immédiat !",
+      "Laisse le gagnant du tour envoyer un vocal de 8 secondes depuis ton téléphone à un contact choisi ensemble.",
+      "Ouvre tes DM Insta ou Snap et lis à voix haute le dernier message privé reçu (hors famille) !"
     ],
     minigames: [
       {
         type: 'qui_pourrait',
         title: '⚡ Speed Vote : Qui pourrait...',
-        question: "Qui pourrait se faire virer d'un groupe WhatsApp dès le premier jour ?"
+        question: "Qui pourrait mener une double vie pendant 2 ans sans que personne ici ne s'en rende compte ?"
       },
       {
         type: 'qui_pourrait',
         title: '⚡ Speed Vote : Qui pourrait...',
-        question: "Qui pourrait envoyer un message à son ex à 3h du matin et accuser le correcteur ?"
+        question: "Qui pourrait envoyer un vocal de 4 minutes à son ex à 3h du matin et accuser le réseau ?"
       },
       {
         type: 'qui_pourrait',
         title: '⚡ Speed Vote : Qui pourrait...',
-        question: "Qui pourrait devenir millionnaire grâce à une idée complètement stupide ?"
+        question: "Qui finirait en garde à vue en premier lors d'un voyage entre potes ?"
       },
       {
         type: 'roulette',
         title: '🎰 Roulette Russe : Assumer ou Double Gage',
-        question: "Avoue ici-même le truc le plus gênant que tu aies fait pour plaire à quelqu'un, OU prends un double gage !"
+        question: "Montre la dernière photo supprimée de ta corbeille (ou ta dernière recherche Insta) OU prends un Double Gage !"
       }
     ]
   },
@@ -59,37 +67,50 @@ const PACKS = {
     isPremium: true,
     amountXof: 1000,
     price: '1 000 FCFA',
-    description: 'Tensions, aveux cachés, regards en coin et défis osés. Parfait pour faire monter la température.',
+    description: 'Tensions, crushs secrets, DM brûlants et gages ultra-osés qui font monter la température.',
     prompts: {
       confession: [
-        "Ce que je n'ai jamais osé t'avouer après minuit...",
-        "La fois où tu m'as fait douter de mes propres limites...",
-        "Si on était seuls dans une pièce maintenant, je te dirais..."
+        "Ce que je n'ai jamais osé t'avouer quand on se retrouve rien que tous les deux...",
+        "La fois précise où tu m'as fait craquer ou douter sans même t'en rendre compte...",
+        "Si personne ici n'en savait jamais rien, avec toi je..."
       ],
       action: [
-        "Le truc que j'aimerais tester avec toi si personne ne regardait...",
-        "Un gage que j'aimerais te donner rien que pour voir ta réaction..."
+        "Le truc que j'aimerais tester avec toi après minuit si tout restait secret...",
+        "Ce que je ferais si on était enfermés ensemble pendant 1 heure sans téléphone..."
       ],
       word: [
-        "Ton plus gros 'green flag' ou 'red flag' selon moi..."
+        "Ce qui te rend dangereusement attirant(e) — et ton pire red flag amoureux..."
+      ],
+      aveu: [
+        "Je confesse que j'ai déjà eu une vraie attirance secrète pour quelqu'un dans ce groupe ou dans notre bande...",
+        "Je confesse que le message le plus chaud ou risqué que j'ai envoyé récemment disait...",
+        "Je confesse que j'ai déjà stalké un crush ou un(e) ex avec un faux compte pendant des semaines...",
+        "Je confesse mon pire rendez-vous amoureux / date catastrophique que je n'ai jamais raconté..."
       ]
     },
     dares: [
-      "Regarde la Cible droit dans les yeux (ou cite son @) et dis-lui ce qui te plaît le plus chez elle.",
-      "Lis le dernier message que tu as envoyé sur Insta/Snap (sans le contexte).",
-      "Note de 1 à 10 le niveau de charisme de chaque joueur dans le chat.",
-      "Accepte un 'Action ou Vérité' en direct choisi par la Cible."
+      "Envoie un vocal WhatsApp ou Insta à ton dernier crush (ou ex) en disant juste : « J'ai pensé à toi ce soir... » et montre la preuve !",
+      "Classe honnêtement à voix haute (ou dans le chat) ton Top 3 des personnes les plus attirantes de la partie !",
+      "Passe ton téléphone déverrouillé pendant 20 secondes à la Cible : elle a le droit d'ouvrir UNE conversation DM de son choix.",
+      "Fais ton meilleur vocal de drague de 10 secondes destiné à la Cible (en direct ou dans le groupe) sans éclater de rire.",
+      "Laisse la Cible liker une vieille photo (de plus de 6 mois !) sur le profil Insta ou TikTok de ton crush.",
+      "Avoue le prénom de la dernière personne avec qui tu as flirté par message et montre les 3 derniers emojis échangés !"
     ],
     minigames: [
       {
         type: 'qui_pourrait',
         title: '🔥 Speed Vote : Tension Max',
-        question: "Qui a le plus de chances de ghoster quelqu'un après un premier date parfait ?"
+        question: "Qui ici parle à 4 personnes en même temps tout en jurant être 100% fidèle ?"
       },
       {
         type: 'qui_pourrait',
         title: '🔥 Speed Vote : Tension Max',
-        question: "Qui cache un crush secret dans cette partie en ce moment même ?"
+        question: "Qui cache un crush secret sur quelqu'un dans cette partie en ce moment même ?"
+      },
+      {
+        type: 'roulette',
+        title: '🎰 Roulette Russe : Chaud Devant',
+        question: "Avoue avec qui dans tes contacts tu pourrais craquer dès ce soir, OU encaisse un Double Gage !"
       }
     ]
   },
@@ -100,25 +121,33 @@ const PACKS = {
     isPremium: true,
     amountXof: 500,
     price: '500 FCFA',
-    description: 'Zéro pitié, bluff psychologique et dossiers explosifs entre vrais amis.',
+    description: 'Zéro pitié, bluff psychologique, égos brisés et gages impitoyables entre vrais amis.',
     prompts: {
       confession: [
-        "La vraie raison pour laquelle je ne te prête jamais d'argent ou d'affaires...",
-        "Le moment précis où tu m'as mis(e) le plus mal à l'aise...",
-        "Ce que tout le monde pense de toi mais que personne n'ose dire..."
+        "La vraie raison pour laquelle je ne te confierais jamais mon plus gros secret...",
+        "Le moment précis où tu as raconté un mytho et tout le monde a fait semblant d'y croire...",
+        "Ce que tout le monde pense de toi dans le groupe mais que personne n'ose te dire en face..."
       ],
       action: [
-        "Si je pouvais supprimer une de tes habitudes pour toujours, ce serait...",
-        "Le pari que je suis sûr(e) de gagner contre toi..."
+        "Si je devais supprimer un seul de tes comportements insupportables, ce serait...",
+        "Le pari que tu perdrais à 100% contre moi..."
       ],
       word: [
-        "Ce qui te résume quand tu es de mauvaise humeur..."
+        "La vérité crue sur ton niveau de loyauté quand ça chauffe..."
+      ],
+      aveu: [
+        "Je confesse la chose la plus hypocrite que j'ai faite envers un ami sans jamais me faire attraper...",
+        "Je confesse le plus gros mytho que j'ai inventé pour impressionner quelqu'un...",
+        "Je confesse que j'ai déjà parlé dans le dos de quelqu'un ici à propos de..."
       ]
     },
     dares: [
-      "Laisse le vainqueur du tour écrire ton statut / bio pendant 1 heure.",
-      "Avoue quel joueur de la partie tu appellerais en DERNIER pour t'aider à déménager.",
-      "Fais tes excuses les plus hypocrites possibles à la Cible."
+      "Appelle un pote hors de la soirée en haut-parleur et demande-lui de te dépanner 15 000 FCFA d'urgence pour une excuse absurde choisie par le groupe !",
+      "Laisse le groupe changer ta bio WhatsApp ou Insta pendant 1 heure complète sans y toucher.",
+      "Désigne en face qui dans cette partie a le plus gros ego ET qui est le plus mauvais menteur.",
+      "Lis à voix haute la toute dernière note écrite dans l'appli Notes de ton téléphone !",
+      "Montre ton temps d'écran de la semaine et avoue sur quelle appli tu perds ta vie en cachette.",
+      "Envoie un selfie avec la grimace la plus ridicule possible dans le groupe WhatsApp le plus sérieux où tu es (hors boulot) pendant 5 minutes !"
     ],
     minigames: [
       {
@@ -129,7 +158,12 @@ const PACKS = {
       {
         type: 'qui_pourrait',
         title: '😈 Speed Vote : Sans Pitié',
-        question: "Qui serait le premier à trahir son équipe dans un jeu de survie ?"
+        question: "Qui vendrait tout le groupe pour 1 million de FCFA sans hésiter une seconde ?"
+      },
+      {
+        type: 'roulette',
+        title: '🎰 Roulette Russe : Vérité Crue',
+        question: "Dis en face quel joueur ici tu amènerais en DERNIER en vacances avec toi, OU prends un Double Gage !"
       }
     ]
   },
@@ -138,21 +172,22 @@ const PACKS = {
     name: 'Pack Perso (Entre Potes)',
     badge: 'CUSTOM ✨',
     isPremium: false,
-    description: 'Ajoute tes propres gages et questions privées pour ta bande !',
+    description: 'Ajoute tes propres gages sauvages et questions privées pour ta bande !',
     prompts: {
       confession: ["Le dossier privé que j'ai sur toi..."],
       action: ["Le défi spécial de notre groupe..."],
-      word: ["Ton surnom secret..."]
+      word: ["La vérité cash sur toi..."],
+      aveu: ["Je confesse devant le groupe un dossier que j'ai caché à tout le monde :..."]
     },
     dares: [
-      "Fais le gage inventé par l'hôte de la partie !",
-      "Raconte une anecdote vraie sur quelqu'un ici."
+      "Exécute le gage spécial choisi à l'unanimité par le reste du salon !",
+      "Appelle quelqu'un en haut-parleur avec une phrase imposée par l'hôte !"
     ],
     minigames: [
       {
         type: 'qui_pourrait',
         title: '⚡ Speed Vote Perso',
-        question: "Qui est le plus gros dossier de cette bande ?"
+        question: "Qui détient le plus gros dossier secret de cette bande ?"
       }
     ]
   }
@@ -167,13 +202,17 @@ const BOT_PROFILES = [
 ];
 
 const BOT_MESSAGES = [
-  "Franchement j'ai toujours trouvé que t'avais un charisme de fou mais tu t'en rends même pas compte.",
-  "J'aimerais trop qu'on se fasse une soirée où on coupe nos téléphones et on dit que la vérité.",
-  "Le jour où tu m'as regardé en rigolant sans raison, j'ai su qu'on était sur la même longueur d'onde.",
-  "Si on devait partir en week-end surprise demain matin, je te prendrais direct dans ma team.",
-  "En vrai, t'es la personne la plus imprévisible de ce groupe et c'est pour ça qu'on t'adore.",
-  "J'ai déjà rêvé qu'on montait un business ensemble et qu'on devenait riches en 6 mois.",
-  "Honnêtement, tu fais genre t'es calme mais je sais très bien que t'es le pire dossier de la bande."
+  "Franchement j'ai toujours trouvé que t'avais un charisme de fou mais tu fais trop le mystérieux.",
+  "Si j'avais ton téléphone 2 minutes, j'irais direct vérifier tes DM archivés sur WhatsApp.",
+  "En vrai, t'es la personne la plus imprévisible de ce groupe et je sais que tu caches un dossier.",
+  "Tu fais genre t'es sage mais tout le monde sait que t'es le pire élément en soirée.",
+  "Honnêtement il y a une fois où tu as sorti une excuse tellement grosse que personne n'y a cru."
+];
+
+const BOT_AVEUX = [
+  "Je confesse que j'ai déjà fait semblant de dormir ou de ne plus avoir de batterie juste pour ghoster quelqu'un.",
+  "Je confesse que j'ai déjà regardé le profil d'un crush avec le téléphone d'un pote pour pas me faire griller.",
+  "Je confesse que j'ai gardé un secret énorme qu'on m'avait interdit de répéter... pendant exactement 10 minutes."
 ];
 
 const COIN_BUNDLES = [
@@ -214,4 +253,4 @@ function getShopItemById(itemId) {
   return null;
 }
 
-module.exports = { PACKS, COIN_BUNDLES, getShopItemById, BOT_PROFILES, BOT_MESSAGES };
+module.exports = { PACKS, COIN_BUNDLES, getShopItemById, BOT_PROFILES, BOT_MESSAGES, BOT_AVEUX };

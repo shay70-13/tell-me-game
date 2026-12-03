@@ -867,11 +867,21 @@ $('btn-start-game').addEventListener('click', () => {
 });
 
 // Writing Controls
+function updateCategoryModeUI() {
+  const isAveu = selectedCategory === 'aveu';
+  $('target-section-wrap').classList.toggle('hidden', isAveu);
+  $('aveu-banner').classList.toggle('hidden', !isAveu);
+  $('input-message').placeholder = isAveu
+    ? "Je confesse que j'ai déjà... (ton propre dossier anonyme !)"
+    : "Écris ce que tu n'as jamais osé lui dire...";
+}
+
 document.querySelectorAll('.cat-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.cat-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     selectedCategory = btn.dataset.cat;
+    updateCategoryModeUI();
     playSfx('pop');
   });
 });
@@ -887,7 +897,8 @@ $('btn-inspire').addEventListener('click', () => {
 });
 
 $('btn-submit-message').addEventListener('click', () => {
-  if (!selectedTargetId) {
+  const isAveu = selectedCategory === 'aveu';
+  if (!isAveu && !selectedTargetId) {
     showToast('Choisis d’abord ta cible !');
     return;
   }
@@ -898,9 +909,19 @@ $('btn-submit-message').addEventListener('click', () => {
   }
   playSfx('pop');
   const actingId = passPhoneRevealedFor || socket.id;
-  socket.emit('submit_message', { targetId: selectedTargetId, category: selectedCategory, text, playerId: actingId });
+  socket.emit('submit_message', {
+    targetId: isAveu ? null : selectedTargetId,
+    category: selectedCategory,
+    text,
+    playerId: actingId
+  });
   $('input-message').value = '';
   passPhoneRevealedFor = null;
+});
+
+$('btn-reroll-dare').addEventListener('click', () => {
+  playSfx('pop');
+  socket.emit('reroll_dare');
 });
 
 // 3D Card Manual Flip toggle
@@ -1264,17 +1285,6 @@ socket.on('room_state', (room) => {
     } else if (room.phase === 'podium') {
       playSfx('win');
       launchConfetti();
-    } else if (room.phase === 'writing') {
-      const bar = $('writing-bar');
-      const wrap = $('writing-tension-bar');
-      clearTimeout(tensionTimer);
-      if (bar && wrap) {
-        wrap.classList.remove('urgent');
-        bar.style.animation = 'none';
-        bar.offsetHeight;
-        bar.style.animation = '';
-        tensionTimer = setTimeout(() => wrap.classList.add('urgent'), 18000);
-      }
     } else if (room.phase === 'minigame' && room.minigame?.type === 'roulette') {
       const barrel = $('roulette-barrel');
       if (barrel) {
@@ -1508,6 +1518,7 @@ function renderGame(room, me, isHost) {
       });
     });
 
+    updateCategoryModeUI();
     const submitted = hasLocalFriends ? !activeWriter : Boolean(me.hasSubmitted);
     $('btn-submit-message').classList.toggle('hidden', submitted);
     $('writing-done-box').classList.toggle('hidden', !submitted);
@@ -1518,11 +1529,17 @@ function renderGame(room, me, isHost) {
     $('phase-voting').classList.remove('hidden');
     const rev = room.currentReveal;
     const target = room.players.find((p) => p.id === rev.targetId);
-    const catMap = { confession: '🤫 SECRET', action: '🎯 ENVIE / ACTION', word: '🔥 VÉRITÉ CASH' };
+    const catMap = {
+      confession: '🤫 SECRET',
+      action: '🎯 ENVIE / ACTION',
+      word: '🔥 VÉRITÉ CASH',
+      aveu: '🕯️ CONFESSION'
+    };
 
     $('reveal-counter').textContent = `CARTE ${rev.revealIndex + 1}/${rev.totalReveals}`;
     $('reveal-cat-badge').textContent = catMap[rev.category] || '🤫 SECRET';
-    $('reveal-target-name').textContent = target ? target.name : 'Un joueur';
+    $('reveal-target-name').textContent =
+      rev.category === 'aveu' ? 'Tout le groupe' : target ? target.name : 'Un joueur';
     $('reveal-text').textContent = `"${rev.text}"`;
 
     // Trigger Wax Seal -> 3D Flip once per reveal
@@ -1630,6 +1647,13 @@ function renderGame(room, me, isHost) {
     $('dare-victim-name').textContent = v.dare.victimName;
     $('dare-reason').textContent = v.dare.reason;
     $('dare-text').textContent = v.dare.shieldBlocked ? `🛡️ ${v.dare.text}` : `👉 "${v.dare.text}"`;
+
+    const canReroll =
+      !v.dare.shieldBlocked &&
+      victimPlayer &&
+      victimPlayer.coins >= 30 &&
+      (victimPlayer.id === socket.id || (isHost && victimPlayer.isLocal));
+    $('btn-reroll-dare').classList.toggle('hidden', !canReroll);
 
     $('points-list').innerHTML = v.pointsAwarded
       .map((pt) => `<span class="point-pill">${pt.name} : ${pt.delta}</span>`)

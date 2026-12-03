@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
   <div class="bg-vip"></div>
@@ -314,23 +314,29 @@
             </div>
 
             <div id="writing-form-wrap">
-              <div class="tension-bar" id="writing-tension-bar"><div class="tension-fill" id="writing-bar"></div></div>
               <div class="phase-top">
                 <span id="round-pill" class="gold-pill">MANCHE 1/3</span>
                 <span id="writing-progress" class="progress-text">0/4 prêts</span>
               </div>
               <div id="local-writer-banner" class="local-turn-pill hidden"></div>
               <h2>✍️ Le Confessionnal</h2>
-              <p class="muted">Écris ton secret. Personne ne saura que c'est toi.</p>
+              <p class="muted">Écris en total anonymat. Personne ne saura que c'est toi.</p>
 
-              <label class="field-label">1. Choisis ta cible</label>
-              <div id="target-picker" class="target-grid"></div>
-
-              <label class="field-label">2. Choisis le ton</label>
+              <label class="field-label">1. Choisis le mode</label>
               <div class="category-tabs">
                 <button type="button" class="cat-btn cat-secret active" data-cat="confession">🤫 Secret</button>
                 <button type="button" class="cat-btn cat-crush" data-cat="action">🎯 Envie</button>
                 <button type="button" class="cat-btn cat-cash" data-cat="word">🔥 Cash</button>
+                <button type="button" class="cat-btn cat-aveu" data-cat="aveu">🕯️ Confession</button>
+              </div>
+
+              <div id="target-section-wrap">
+                <label class="field-label">2. Choisis ta cible</label>
+                <div id="target-picker" class="target-grid"></div>
+              </div>
+
+              <div id="aveu-banner" class="aveu-banner hidden">
+                🕯️ <strong>Mode Confession :</strong> avoue un vrai dossier sur <strong>TOI-MÊME</strong> à tout le groupe ! Les autres réagiront dans le chat et tenteront de deviner qui a fait ça.
               </div>
 
               <div class="prompt-row">
@@ -415,8 +421,11 @@
             </div>
 
             <div id="dare-card" class="chance-card">
-              <div class="chance-header">⚡ CARTE GAGE</div>
-              <div class="dare-victim">
+              <div class="chance-top">
+                <div class="chance-header" style="margin-bottom:0;">⚡ CARTE GAGE EXTRÊME</div>
+                <button id="btn-reroll-dare" type="button" class="btn-vip btn-gold-sm btn-xs hidden">🎲 Autre gage 30🪙</button>
+              </div>
+              <div class="dare-victim" style="margin-top:10px;">
                 <div id="dare-avatar"></div>
                 <div>
                   <strong id="dare-victim-name">Joueur</strong>
@@ -533,7 +542,7 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="assets.js?v=9"></script>
-  <script src="app.js?v=9"></script>
+  <script src="assets.js?v=10"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

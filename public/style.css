@@ -1387,3 +1387,67 @@ input[type="text"]:focus, textarea:focus {
   font-size: 0.72rem;
   color: #38BDF8;
 }
+
+/* Mode Confession (Jeudi Confession) + Reroll Gage + Mobile Topbar Fix */
+.category-tabs {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.cat-btn.cat-aveu.active {
+  color: #1A1200;
+  border-color: var(--gold);
+  background: linear-gradient(135deg, var(--gold-light), var(--gold));
+}
+
+.aveu-banner {
+  background: rgba(245, 197, 66, 0.14);
+  border: 1.5px solid rgba(245, 197, 66, 0.45);
+  color: var(--gold-light);
+  padding: 12px 14px;
+  border-radius: 16px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  margin: 6px 0 14px;
+  line-height: 1.4;
+}
+
+.chance-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 480px) {
+  .topbar {
+    gap: 6px;
+    padding: 4px 0 14px;
+  }
+  .brand {
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .brand-logo {
+    font-size: 1.02rem;
+  }
+  .topbar-right {
+    gap: 5px;
+  }
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    font-size: 0.92rem;
+  }
+  .wallet {
+    padding: 4px 8px;
+    font-size: 0.82rem;
+  }
+  .btn-ad {
+    padding: 3px 6px;
+    font-size: 0.68rem;
+  }
+}
