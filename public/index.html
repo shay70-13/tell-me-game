@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>TELL ME — Balance tes secrets. Bluffe tes potes.</title>
+  <meta name="description" content="Le jeu de soirée qui fait monter la tension : confessions anonymes, bluff psychologique, gages en direct et Roulette Russe. Jouable sur 1 téléphone ou en ligne !" />
+  <meta name="theme-color" content="#0A0F2C" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TELL ME" />
+  <!-- Open Graph / WhatsApp / Insta / TikTok Link Preview -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="TELL ME — Balance tes secrets. Bluffe tes potes. 🔥" />
+  <meta property="og:description" content="Écris un secret anonyme à tes potes, bluffe tout le groupe ou prends un gage ! Joue en soirée sur 1 téléphone ou en ligne." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=5" />
+</head>
+<body>
+  <div class="bg-vip"></div>
+  <div class="bg-grain"></div>
+  <canvas id="confetti-canvas" class="confetti-canvas"></canvas>
+  <div id="reactions-layer" class="reactions-layer"></div>
+  <div id="coins-layer" class="coins-layer"></div>
+
+  <!-- UNDERCOVER-STYLE SWIPEABLE ONBOARDING / RULES OVERLAY -->
+  <div id="onboarding-overlay" class="onboarding-overlay hidden">
+    <div class="onb-topbar">
+      <span class="onb-brand">TELL ME</span>
+      <button id="btn-onb-skip" type="button" class="onb-skip-btn">Passer ✕</button>
+    </div>
+
+    <div id="onb-stage" class="onb-stage">
+      <div class="onb-art-frame" id="onb-art-frame"></div>
+      <div class="onb-panel" id="onb-panel">
+        <div class="onb-panel-inner">
+          <h2 id="onb-title" class="onb-title">Bienvenue !</h2>
+          <div id="onb-body" class="onb-body"></div>
+        </div>
+        <div class="onb-footer">
+          <div class="onb-nav-row">
+            <button id="btn-onb-prev" type="button" class="onb-arrow-btn" aria-label="Précédent">‹</button>
+            <div id="onb-dots" class="onb-dots"></div>
+            <button id="btn-onb-next" type="button" class="onb-arrow-btn" aria-label="Suivant">›</button>
+          </div>
+          <button id="btn-onb-start" type="button" class="btn-vip btn-gold-cta btn-lg hidden">🔥 C'est parti !</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leave Room Confirmation Modal -->
+  <div id="leave-modal" class="modal-backdrop hidden">
+    <div class="modal-card center-text">
+      <span class="gold-pill">🚪 QUITTER</span>
+      <h3 style="margin-top:12px;">Quitter la partie ?</h3>
+      <p class="muted" style="margin-top:6px;">Tu vas retourner à l'accueil principal.</p>
+      <div class="podium-actions" style="margin-top:20px;">
+        <button id="btn-leave-cancel" type="button" class="btn-vip btn-ghost">Rester</button>
+        <button id="btn-leave-confirm" type="button" class="btn-vip btn-danger">Quitter</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Connection / Loading Overlay -->
+  <div id="loading-overlay" class="modal-backdrop hidden">
+    <div class="modal-card center-text">
+      <div id="loader-mascot" class="loader-mascot"></div>
+      <h3 id="loading-title">Connexion au club VIP...</h3>
+      <p id="loading-sub" class="muted">Reconnexion automatique en cours</p>
+    </div>
+  </div>
+
+  <!-- Rewarded Ad Modal (3s Progress Ring) -->
+  <div id="ad-modal" class="modal-backdrop hidden">
+    <div class="modal-card center-text">
+      <span class="gold-pill">🎁 CADEAU SPONSORISÉ</span>
+      <h3 style="margin-top:10px;">Gagne +60 🪙 gratuits !</h3>
+      <p class="muted">Soutiens Tell Me pendant 3 secondes pour recharger tes Jokers.</p>
+      <div class="ad-ring-wrap">
+        <svg class="ad-ring" width="110" height="110" viewBox="0 0 110 110">
+          <circle class="ad-ring-bg" cx="55" cy="55" r="46" />
+          <circle id="ad-ring-fill" class="ad-ring-fill" cx="55" cy="55" r="46" />
+        </svg>
+        <span id="ad-countdown" class="ad-countdown">3</span>
+      </div>
+      <p id="ad-status" class="mini-hint">Chargement de la récompense...</p>
+    </div>
+  </div>
+
+  <!-- Pack Shop / Unlock Modal -->
+  <div id="shop-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-top">
+        <span id="shop-pack-badge" class="gold-pill">PACK VIP 🔥</span>
+        <button id="btn-close-shop" class="icon-btn-sm">✕</button>
+      </div>
+      <div class="shop-hero">
+        <div id="shop-pack-art"></div>
+        <div>
+          <h3 id="shop-pack-name">Sans Filtre & Crush</h3>
+          <p id="shop-pack-desc" class="muted"></p>
+        </div>
+      </div>
+      <div class="shop-preview">
+        <span class="mini-hint">Aperçu exclusif :</span>
+        <p id="shop-pack-sample" class="shop-sample-text"></p>
+      </div>
+      <div class="shop-actions">
+        <button id="btn-shop-unlock-coins" class="btn-vip btn-gold-cta btn-lg">🔓 Débloquer pour cette soirée (Gratuit Beta)</button>
+        <button id="btn-shop-cancel" class="btn-vip btn-ghost btn-sm" style="width:100%;margin-top:8px;">Plus tard</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 0. BARRE SUPÉRIEURE ÉPURÉE -->
+    <header class="topbar">
+      <div class="brand">
+        <div id="topbar-mascot" class="topbar-mascot"></div>
+        <div class="brand-text">
+          <span class="brand-logo">TELL ME</span>
+          <span class="brand-sub">VIP PARTY</span>
+        </div>
+        <span id="room-badge" class="room-pill-gold hidden"><strong id="room-code-display">----</strong></span>
+        <span id="spec-badge" class="spec-pill hidden">🎥 <strong id="spec-count">0</strong></span>
+      </div>
+      <div class="topbar-right">
+        <div id="player-wallet" class="wallet hidden">
+          <span id="my-coins" class="big-num">120</span> 🪙
+          <button id="btn-ad-reward" class="btn-ad" title="Gagner +60 pièces">+60</button>
+        </div>
+        <button id="btn-help" class="icon-btn" title="Comment jouer ?">?</button>
+        <button id="btn-sound" class="icon-btn" title="Son">🔊</button>
+        <button id="btn-leave-room" class="icon-btn icon-btn-danger hidden" title="Quitter la partie">🚪</button>
+      </div>
+    </header>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- 1. ÉCRAN ACCUEIL (Ultra-Clean Mobile Pro) -->
+    <section id="screen-home" class="screen active">
+      <div class="hero">
+        <div id="hero-mascot" class="hero-mascot"></div>
+        <h1>Balance tes secrets.<br /><span>Bluffe tes potes.</span></h1>
+      </div>
+
+      <div class="glass-card home-card">
+        <div class="input-group">
+          <label class="field-label" for="input-name">Ton pseudo</label>
+          <input id="input-name" type="text" maxlength="16" placeholder="Ex: Amina, Kofi, Yassine..." autocomplete="off" />
+        </div>
+
+        <div class="input-group">
+          <label class="field-label">Ton personnage</label>
+          <div id="avatar-picker" class="avatar-carousel"></div>
+        </div>
+
+        <!-- Segmented Mode Selector -->
+        <div class="mode-segment" role="tablist">
+          <button type="button" id="tab-mode-local" class="mode-seg-btn active">📱 1 Téléphone</button>
+          <button type="button" id="tab-mode-online" class="mode-seg-btn">🌐 En Ligne</button>
+        </div>
+
+        <!-- Mode 1: 1 Téléphone (Pass & Play) -->
+        <div id="panel-mode-local" class="mode-panel">
+          <p class="mode-caption">Ajoute tes potes sur ce téléphone et passez-le à tour de rôle en soirée.</p>
+          <button id="btn-create-local" class="btn-vip btn-gold-cta btn-lg">📱 Lancer sur ce téléphone</button>
+        </div>
+
+        <!-- Mode 2: En Ligne (Multi-téléphones) -->
+        <div id="panel-mode-online" class="mode-panel hidden">
+          <button id="btn-create" class="btn-vip btn-gold-cta btn-lg">🌐 Créer un salon en ligne</button>
+          <div class="divider"><span>ou rejoindre avec un code</span></div>
+          <div class="otp-wrap">
+            <div class="otp-boxes" id="otp-boxes">
+              <input type="text" maxlength="1" class="otp-box" data-idx="0" inputmode="text" autocomplete="off" />
+              <input type="text" maxlength="1" class="otp-box" data-idx="1" inputmode="text" autocomplete="off" />
+              <input type="text" maxlength="1" class="otp-box" data-idx="2" inputmode="text" autocomplete="off" />
+              <input type="text" maxlength="1" class="otp-box" data-idx="3" inputmode="text" autocomplete="off" />
+            </div>
+            <input id="input-code" type="hidden" />
+            <button id="btn-join" class="btn-vip btn-violet">Rejoindre</button>
+          </div>
+          <label class="switch-row compact-switch">
+            <input type="checkbox" id="toggle-spectator" class="switch-input" />
+            <span class="switch-slider"></span>
+            <span class="switch-label">🎥 Rejoindre en <strong>Spectateur / Stream</strong></span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. ÉCRAN SALON / LOBBY -->
+    <section id="screen-lobby" class="screen">
+      <div class="lobby-grid">
+        <div class="glass-card">
+          <div class="card-header">
+            <div>
+              <h2>👥 Joueurs <span class="count-pill" id="lobby-count">1</span></h2>
+              <p id="lobby-subtitle" class="mini-hint">Ajoute tes potes ou partage le lien</p>
+            </div>
+            <button id="btn-copy-code" class="btn-vip btn-ghost btn-sm">🔗 Inviter</button>
+          </div>
+
+          <div id="lobby-players" class="players-list"></div>
+
+          <!-- Ajouter un joueur directement sur CE téléphone -->
+          <div id="local-player-adder" class="local-adder hidden">
+            <label class="field-label">📱 Ajouter un pote sur ce téléphone</label>
+            <div class="join-row">
+              <input id="input-local-name" type="text" maxlength="16" placeholder="Prénom du joueur..." autocomplete="off" />
+              <button id="btn-add-local" type="button" class="btn-vip btn-gold-sm btn-sm">➕</button>
+            </div>
+            <div id="local-avatar-mini" class="local-avatar-mini"></div>
+          </div>
+
+          <div id="host-controls" class="host-controls hidden">
+            <button id="btn-add-bots" class="btn-vip btn-ghost btn-sm">🤖 Compléter avec des Bots IA</button>
+            <input type="checkbox" id="toggle-tutorial" class="hidden" />
+            <button id="btn-start-game" class="btn-vip btn-gold-cta btn-lg pulse-cta">🔥 Lancer la partie</button>
+          </div>
+          <div id="guest-waiting" class="waiting-note hidden">
+            ⏳ En attente que l'hôte lance la soirée...
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="card-header">
+            <div>
+              <h2>🎴 Packs</h2>
+              <p class="mini-hint">1 seul joueur débloque le pack pour tout le groupe</p>
+            </div>
+          </div>
+          <div id="packs-container" class="packs-list"></div>
+          <div id="custom-pack-box" class="custom-pack-box hidden">
+            <label class="field-label">✨ Tes gages privés :</label>
+            <div class="join-row">
+              <input id="input-custom-dare" type="text" maxlength="140" placeholder="Ex: Envoie un vocal gênant..." />
+              <button id="btn-add-custom-dare" class="btn-vip btn-violet btn-sm">Ajouter</button>
+            </div>
+            <div id="custom-dares-count" class="mini-hint" style="margin-top:6px;">0 gage(s) perso ajouté(s)</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. ÉCRAN PARTIE EN COURS -->
+    <section id="screen-game" class="screen">
+      <div id="tutorial-banner" class="tutorial-banner hidden">
+        <div id="tutorial-mascot" class="tutorial-mascot"></div>
+        <div>
+          <div class="tutorial-badge">🎓 ASTUCE TELL ME</div>
+          <p id="tutorial-text"></p>
+        </div>
+      </div>
+
+      <div class="game-layout">
+        <div class="game-main">
+          <!-- 3a. PHASE ÉCRITURE -->
+          <div id="phase-writing" class="glass-card phase-box hidden">
+            <div id="pass-phone-screen" class="pass-phone-screen hidden">
+              <span class="gold-pill">📱 PASSAGE SECRET</span>
+              <div id="pass-phone-avatar" class="pass-phone-avatar"></div>
+              <h2 id="pass-phone-title">Passe le téléphone à ...</h2>
+              <p class="muted">Cache l'écran pour que personne ne voie ton secret !</p>
+              <button id="btn-pass-ready" type="button" class="btn-vip btn-gold-cta btn-lg">👁️ C'est moi, j'écris</button>
+            </div>
+
+            <div id="writing-form-wrap">
+              <div class="tension-bar" id="writing-tension-bar"><div class="tension-fill" id="writing-bar"></div></div>
+              <div class="phase-top">
+                <span id="round-pill" class="gold-pill">MANCHE 1/3</span>
+                <span id="writing-progress" class="progress-text">0/4 prêts</span>
+              </div>
+              <div id="local-writer-banner" class="local-turn-pill hidden"></div>
+              <h2>✍️ Le Confessionnal</h2>
+              <p class="muted">Écris ton secret. Personne ne saura que c'est toi.</p>
+
+              <label class="field-label">1. Choisis ta cible</label>
+              <div id="target-picker" class="target-grid"></div>
+
+              <label class="field-label">2. Choisis le ton</label>
+              <div class="category-tabs">
+                <button type="button" class="cat-btn cat-secret active" data-cat="confession">🤫 Secret</button>
+                <button type="button" class="cat-btn cat-crush" data-cat="action">🎯 Envie</button>
+                <button type="button" class="cat-btn cat-cash" data-cat="word">🔥 Cash</button>
+              </div>
+
+              <div class="prompt-row">
+                <label class="field-label">3. Ton message anonyme</label>
+                <button type="button" id="btn-inspire" class="btn-vip btn-ghost btn-xs">💡 Idée</button>
+              </div>
+              <div class="confessional-box">
+                <textarea id="input-message" rows="3" maxlength="220" placeholder="Écris ce que tu n'as jamais osé dire..."></textarea>
+              </div>
+
+              <button id="btn-submit-message" class="btn-vip btn-gold-cta btn-lg">🔒 Sceller et envoyer</button>
+              <div id="writing-done-box" class="done-box hidden">
+                ✅ Enveloppe scellée ! En attente des autres...
+              </div>
+            </div>
+          </div>
+
+          <!-- 3b. PHASE RÉVÉLATION & VOTE -->
+          <div id="phase-voting" class="glass-card phase-box hidden">
+            <div class="phase-top">
+              <span id="reveal-counter" class="gold-pill">CARTE 1/4</span>
+              <div class="jokers-row">
+                <button id="btn-use-hint" class="btn-vip btn-gold-sm btn-xs">💡 50🪙</button>
+                <button id="btn-use-shield" class="btn-vip btn-violet btn-xs">🛡️ 80🪙</button>
+                <button id="btn-use-double" class="btn-vip btn-ghost btn-xs">⚡ x2 40🪙</button>
+              </div>
+            </div>
+
+            <div class="flip-scene" id="secret-flip-scene">
+              <div class="flip-card" id="secret-flip-card">
+                <div class="flip-face flip-back">
+                  <div class="card-back-pattern"></div>
+                  <div class="wax-seal"><span>TM</span></div>
+                  <p class="seal-hint">Ouverture de l'enveloppe...</p>
+                </div>
+                <div class="flip-face flip-front">
+                  <div class="collectible-header">
+                    <span id="reveal-cat-badge" class="collectible-cat">🤫 SECRET</span>
+                    <span class="collectible-target">Pour <strong id="reveal-target-name">...</strong></span>
+                  </div>
+                  <div class="collectible-body">
+                    <p id="reveal-text" class="secret-quote">"..."</p>
+                    <div id="reveal-hint-box" class="hint-box hidden"></div>
+                    <div id="public-vote-box" class="public-vote-box hidden"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="reactions-bar">
+              <div class="reaction-btns">
+                <button type="button" class="react-btn" data-emoji="😂">😂</button>
+                <button type="button" class="react-btn" data-emoji="😱">😱</button>
+                <button type="button" class="react-btn" data-emoji="🔥">🔥</button>
+                <button type="button" class="react-btn" data-emoji="🧢">🧢</button>
+                <button type="button" class="react-btn" data-emoji="💀">💀</button>
+                <button type="button" class="react-btn" data-emoji="❤️">❤️</button>
+              </div>
+            </div>
+
+            <div id="local-voter-bar" class="local-voter-bar hidden">
+              <span id="local-voter-label" class="local-turn-pill"></span>
+              <label class="mini-switch">
+                <input type="checkbox" id="toggle-group-vote" checked />
+                <span>⚡ Vote rapide (1 tap)</span>
+              </label>
+            </div>
+            <h3>🕵️ Qui a écrit cette carte ?</h3>
+            <div id="vote-grid" class="target-grid"></div>
+            <div id="vote-done-box" class="done-box hidden">
+              🗳️ Vote verrouillé ! Révélation imminente...
+            </div>
+          </div>
+
+          <!-- 3c. PHASE VERDICT & GAGE -->
+          <div id="phase-verdict" class="glass-card phase-box hidden">
+            <div class="verdict-header">
+              <span id="verdict-status-badge" class="gold-pill">VERDICT</span>
+              <div id="verdict-avatar-stage" class="verdict-avatar-stage"></div>
+              <h2 id="verdict-title">C'était ... !</h2>
+              <p id="verdict-subtitle" class="muted"></p>
+            </div>
+
+            <div id="dare-card" class="chance-card">
+              <div class="chance-header">⚡ CARTE GAGE</div>
+              <div class="dare-victim">
+                <div id="dare-avatar"></div>
+                <div>
+                  <strong id="dare-victim-name">Joueur</strong>
+                  <p id="dare-reason" class="muted"></p>
+                </div>
+              </div>
+              <p id="dare-text" class="dare-text"></p>
+            </div>
+
+            <div id="points-list" class="points-list"></div>
+
+            <div class="reactions-bar" style="margin-top:14px;">
+              <div class="reaction-btns">
+                <button type="button" class="react-btn" data-emoji="😂">😂</button>
+                <button type="button" class="react-btn" data-emoji="😱">😱</button>
+                <button type="button" class="react-btn" data-emoji="🔥">🔥</button>
+                <button type="button" class="react-btn" data-emoji="🧢">🧢</button>
+                <button type="button" class="react-btn" data-emoji="💀">💀</button>
+              </div>
+            </div>
+
+            <button id="btn-next-step" class="btn-vip btn-gold-cta btn-lg hidden">➡️ Carte suivante</button>
+            <div id="wait-host-next" class="waiting-note hidden">⏳ L'hôte passe à la suite...</div>
+          </div>
+
+          <!-- 3d. PHASE MINI-JEUX -->
+          <div id="phase-minigame" class="glass-card phase-box hidden">
+            <div class="gold-pill">⚡ MINI-JEU EXPRESS</div>
+            <h2 id="mg-title" style="margin-top:10px;">Speed Vote</h2>
+            <p id="mg-question" class="mg-question"></p>
+
+            <div id="mg-vote-grid" class="target-grid"></div>
+
+            <div id="mg-roulette-box" class="roulette-box hidden">
+              <div class="roulette-barrel-wrap">
+                <div id="roulette-barrel" class="roulette-barrel">
+                  <span>🎯</span><span>🔥</span><span>😈</span><span>💀</span><span>👑</span><span>⚡</span>
+                </div>
+                <div class="roulette-pointer">▼</div>
+              </div>
+              <p id="mg-roulette-target" class="roulette-target-text"></p>
+              <div id="mg-roulette-actions" class="podium-actions hidden">
+                <button id="btn-roulette-assume" class="btn-vip btn-gold-cta">🔥 J'assume (+150)</button>
+                <button id="btn-roulette-dare" class="btn-vip btn-danger">😈 Double Gage (+50)</button>
+              </div>
+            </div>
+
+            <div id="mg-done-box" class="done-box hidden">⏳ Calcul du gagnant...</div>
+
+            <div id="mg-result-box" class="chance-card hidden">
+              <div class="chance-header">🏆 RÉSULTAT</div>
+              <h3 id="mg-winner-text"></h3>
+              <p id="mg-bonus-dare" class="dare-text" style="margin-top:8px;"></p>
+            </div>
+
+            <button id="btn-mg-next" class="btn-vip btn-gold-cta btn-lg hidden">🔥 Continuer</button>
+          </div>
+
+          <!-- 3e. PHASE PODIUM & STORY WRAPPED -->
+          <div id="phase-podium" class="glass-card phase-box hidden">
+            <div class="story-card" id="viral-recap-card">
+              <div class="story-top">
+                <span class="story-brand">💬 TELL ME</span>
+                <span id="story-room-tag" class="story-tag">#TELLME</span>
+              </div>
+              <div class="winner-spotlight">
+                <div id="winner-avatar" class="winner-avatar"></div>
+                <span class="gold-pill">👑 CHAMPION DE LA SOIRÉE</span>
+                <h2 id="winner-name">Champion</h2>
+                <p id="winner-score" class="big-score">0 pts</p>
+              </div>
+              <div id="awards-list" class="awards-list"></div>
+              <div id="final-ranking" class="ranking-list"></div>
+              <div class="story-watermark">Joue avec nous sur <strong>TELL ME</strong> • <span id="story-code-footer">----</span></div>
+            </div>
+
+            <div class="podium-actions">
+              <button id="btn-download-story" class="btn-vip btn-violet">📥 Story PNG</button>
+              <button id="btn-share-recap" class="btn-vip btn-ghost">📋 Copier</button>
+              <button id="btn-play-again" class="btn-vip btn-gold-cta hidden">🔄 Rejouer</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- SIDEBAR (Desktop) / BOTTOM SHEET (Mobile) -->
+        <aside id="game-sidebar" class="game-sidebar">
+          <div class="sheet-handle-bar">
+            <span class="sheet-pill"></span>
+            <button id="btn-close-sheet" class="icon-btn-sm">✕</button>
+          </div>
+          <div id="tab-score-panel" class="glass-card sidebar-card">
+            <h3>🏆 Classement</h3>
+            <div id="scoreboard-list" class="scoreboard-list"></div>
+          </div>
+          <div id="tab-chat-panel" class="glass-card sidebar-card chat-card">
+            <h3>💬 Chat</h3>
+            <div id="chat-messages" class="chat-messages"></div>
+            <form id="chat-form" class="chat-form">
+              <input id="chat-input" type="text" maxlength="140" placeholder="Bluffe ou balance..." />
+              <button type="submit" class="btn-vip btn-violet btn-xs">Envoyer</button>
+            </form>
+          </div>
+        </aside>
+      </div>
+
+      <nav class="mobile-thumb-bar" id="mobile-thumb-bar">
+        <button type="button" id="btn-open-scores" class="thumb-btn">🏆 Classement</button>
+        <button type="button" id="btn-open-chat" class="thumb-btn">💬 Chat <span id="chat-dot" class="chat-dot hidden"></span></button>
+      </nav>
+    </section>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="assets.js?v=5"></script>
+  <script src="app.js?v=5"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "tell-me-game",
+  "version": "1.0.0",
+  "description": "Tell Me - Jeu de soirée en ligne : confessions anonymes, bluff, gages et mini-jeux",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}
