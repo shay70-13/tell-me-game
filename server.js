@@ -18,6 +18,14 @@ const {
   markVipCodeRedeemed,
   pruneRedeemedVipCodes
 } = require('./payments/vip-codes');
+const {
+  verifyMomoSmsSecret,
+  parseMoovSms,
+  recordIncomingDeposit,
+  claimMatchingDeposit,
+  listRecentDeposits,
+  pruneRecentDeposits
+} = require('./payments/momo-sms');
 
 const app = express();
 app.disable('x-powered-by');
@@ -127,6 +135,7 @@ app.use(
   })
 );
 app.use(express.json({ limit: '50kb' }));
+app.use(express.urlencoded({ extended: false, limit: '20kb' }));
 
 // Lightweight health check for anti-sleep pings (Cron-job.org / UptimeRobot / GitHub Actions)
 app.get('/health', (_req, res) => {
@@ -165,6 +174,32 @@ app.get('/vip-admin', (_req, res) => {
   res.sendFile(path.join(staticRoot, 'vip-admin.html'));
 });
 
+function applyRewardToRoom(item, socketId, roomCode, sourceLabel = 'Moov Money') {
+  const activeRoomCode = sanitizeText(roomCode, 8).toUpperCase();
+  if (!activeRoomCode || !rooms.has(activeRoomCode)) return;
+  const room = rooms.get(activeRoomCode);
+  if (item.type === 'coins' && socketId) {
+    const p = room.players.find((pl) => pl.id === socketId);
+    if (p) {
+      p.coins += item.coins;
+      addSystemChat(room, `🪙 ${p.name} a activé +${item.coins} pièces via ${sourceLabel} !`);
+      broadcastRoom(room);
+    }
+  } else if (item.type === 'pack') {
+    room.packId = item.packId;
+    addSystemChat(room, `👑 Pack VIP "${item.title}" débloqué pour tout le salon (${sourceLabel}) !`);
+    broadcastRoom(room);
+  } else if (item.type === 'all_vip') {
+    room.packId = 'hot';
+    if (socketId) {
+      const p = room.players.find((pl) => pl.id === socketId);
+      if (p) p.coins += item.coins || 500;
+    }
+    addSystemChat(room, `👑 Pass VIP Intégral activé pour tout le salon (${sourceLabel}) !`);
+    broadcastRoom(room);
+  }
+}
+
 app.post('/api/vip/redeem', (req, res) => {
   if (!checkRateLimit(httpRateBuckets, `vip_redeem:${req.ip}`, 8, 60000)) {
     logSecurityAlert('warn', 'HTTP_VIP_REDEEM_RATE_LIMIT', { ip: req.ip });
@@ -184,33 +219,94 @@ app.post('/api/vip/redeem', (req, res) => {
   }
 
   markVipCodeRedeemed(check.normalized);
-
-  const activeRoomCode = sanitizeText(roomCode, 8).toUpperCase();
-  if (activeRoomCode && rooms.has(activeRoomCode)) {
-    const room = rooms.get(activeRoomCode);
-    if (item.type === 'coins' && socketId) {
-      const p = room.players.find((pl) => pl.id === socketId);
-      if (p) {
-        p.coins += item.coins;
-        addSystemChat(room, `🪙 ${p.name} a activé +${item.coins} pièces via Moov Money !`);
-        broadcastRoom(room);
-      }
-    } else if (item.type === 'pack') {
-      room.packId = item.packId;
-      addSystemChat(room, `👑 Pack VIP "${item.title}" débloqué pour tout le salon !`);
-      broadcastRoom(room);
-    } else if (item.type === 'all_vip') {
-      room.packId = 'hot';
-      if (socketId) {
-        const p = room.players.find((pl) => pl.id === socketId);
-        if (p) p.coins += item.coins || 500;
-      }
-      addSystemChat(room, `👑 Pass VIP Intégral activé pour tout le salon !`);
-      broadcastRoom(room);
-    }
-  }
+  applyRewardToRoom(item, socketId, roomCode, 'Code VIP');
 
   return res.json({ approved: true, item });
+});
+
+app.post('/api/payments/momo-sms', (req, res) => {
+  if (!checkRateLimit(httpRateBuckets, `momo_sms:${req.ip}`, 30, 60000)) {
+    logSecurityAlert('warn', 'HTTP_MOMO_SMS_RATE_LIMIT', { ip: req.ip });
+    return res.status(429).json({ error: 'Trop de requêtes SMS.' });
+  }
+
+  const authHeader = String(req.headers.authorization || '');
+  const bearerSecret = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const providedSecret =
+    req.headers['x-momo-secret'] ||
+    bearerSecret ||
+    req.body?.secret ||
+    req.query?.secret ||
+    '';
+
+  if (!verifyMomoSmsSecret(providedSecret)) {
+    logSecurityAlert('warn', 'MOMO_SMS_BAD_SECRET', { ip: req.ip });
+    return res.status(401).json({ error: 'Secret SMS invalide.' });
+  }
+
+  const body = req.body || {};
+  const message = body.message || body.text || body.body || body.sms || body.msg || '';
+  const from = body.from || body.sender || body.address || '';
+
+  const parsed = parseMoovSms({
+    from,
+    message,
+    ownNumber: getDirectMomoConfig().rawNumber
+  });
+
+  if (!parsed.ok) {
+    return res.status(200).json({ ignored: true, reason: parsed.reason });
+  }
+
+  const rec = recordIncomingDeposit(parsed);
+  console.log(
+    `[Moov SMS Deposit] amount=${parsed.amount} XAF sender=***${parsed.sender8.slice(-4)} ref=${parsed.ref || '-'} dup=${rec.duplicate}`
+  );
+  return res.status(200).json({
+    ok: true,
+    recorded: !rec.duplicate,
+    duplicate: rec.duplicate,
+    amount: parsed.amount,
+    sender8: parsed.sender8,
+    ref: parsed.ref
+  });
+});
+
+app.post('/api/payments/claim-sms', (req, res) => {
+  if (!checkRateLimit(httpRateBuckets, `claim_sms:${req.ip}`, 25, 60000)) {
+    return res.status(429).json({ error: 'Trop de vérifications. Patiente quelques secondes.' });
+  }
+
+  const { itemId, phone, ref, socketId, roomCode } = req.body || {};
+  const item = getShopItemById(itemId);
+  if (!item) {
+    return res.status(400).json({ error: 'Article introuvable.' });
+  }
+
+  const match = claimMatchingDeposit({
+    phone,
+    ref,
+    requiredAmount: item.amountXof,
+    itemId: item.id
+  });
+
+  if (!match.matched) {
+    return res.status(200).json({
+      approved: false,
+      waiting: true,
+      message: 'Dépôt pas encore reçu. Si tu viens d’envoyer, patiente quelques secondes...'
+    });
+  }
+
+  applyRewardToRoom(item, socketId, roomCode, 'Moov Money Auto');
+  return res.status(200).json({
+    approved: true,
+    item,
+    deposit: {
+      amount: match.deposit.amount,
+      ref: match.deposit.ref
+    }
+  });
 });
 
 app.post('/api/vip/generate', (req, res) => {
@@ -239,6 +335,45 @@ app.post('/api/vip/generate', (req, res) => {
     item,
     expiresAt: generated.expiresAt
   });
+});
+
+app.post('/api/vip/recent-deposits', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!checkRateLimit(httpRateBuckets, `vip_dep:${req.ip}`, 20, 300000)) {
+    return res.status(429).json({ error: 'Trop de requêtes.' });
+  }
+  const { pin } = req.body || {};
+  if (!verifyAdminPin(pin)) {
+    logSecurityAlert('warn', 'ADMIN_VIP_BAD_PIN', { ip: req.ip });
+    return res.status(401).json({ error: 'Code PIN administrateur incorrect.' });
+  }
+  return res.json({ ok: true, deposits: listRecentDeposits(15) });
+});
+
+app.post('/api/vip/test-sms', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!checkRateLimit(httpRateBuckets, `vip_test_sms:${req.ip}`, 10, 300000)) {
+    return res.status(429).json({ error: 'Trop de tests d’affilée.' });
+  }
+  const { pin, phone, amount } = req.body || {};
+  if (!verifyAdminPin(pin)) {
+    logSecurityAlert('warn', 'ADMIN_VIP_BAD_PIN', { ip: req.ip });
+    return res.status(401).json({ error: 'Code PIN administrateur incorrect.' });
+  }
+  const cleanPhone = sanitizeText(phone, 16) || '062123456';
+  const numAmt = Math.max(100, Math.min(500000, Math.round(Number(amount) || 1000)));
+  const testRef = `TEST${Date.now().toString(36).toUpperCase()}`;
+  const sampleSms = `Vous avez recu ${numAmt} FCFA de ${cleanPhone}. Nouveau solde: 50000 FCFA. Ref: ${testRef}`;
+  const parsed = parseMoovSms({
+    from: 'MoovMoney',
+    message: sampleSms,
+    ownNumber: getDirectMomoConfig().rawNumber
+  });
+  if (!parsed.ok) {
+    return res.status(400).json({ error: parsed.reason });
+  }
+  const rec = recordIncomingDeposit(parsed);
+  return res.json({ ok: true, parsed, recorded: !rec.duplicate });
 });
 
 app.post('/api/payments/create', async (req, res) => {
@@ -1405,6 +1540,7 @@ setInterval(() => {
     else httpRateBuckets.set(k, fresh);
   }
   pruneRedeemedVipCodes();
+  pruneRecentDeposits();
 }, 10 * 60 * 1000).unref();
 
 process.on('uncaughtException', (err) => {

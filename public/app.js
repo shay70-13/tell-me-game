@@ -674,7 +674,17 @@ function buildWhatsAppConfirmUrl(item) {
   return `https://wa.me/${momo.whatsapp}?text=${encodeURIComponent(text)}`;
 }
 
+let autoClaimTimer = null;
+
+function stopAutoClaimPolling() {
+  if (autoClaimTimer) {
+    clearInterval(autoClaimTimer);
+    autoClaimTimer = null;
+  }
+}
+
 function openShopModal(item) {
+  stopAutoClaimPolling();
   pendingShopItem = item;
   const momo = getMomoDetails();
   $('shop-pack-badge').textContent = `${item.badge || 'VIP'} • ${item.price || ''}`;
@@ -695,13 +705,18 @@ function openShopModal(item) {
   $('shop-momo-number').textContent = momo.number;
   $('shop-momo-name').textContent = momo.name;
   $('btn-whatsapp-confirm').href = buildWhatsAppConfirmUrl(item);
+  $('shop-sender-phone').value = '';
+  $('auto-claim-box').classList.add('hidden');
+  $('btn-claim-auto').disabled = false;
+  $('btn-claim-auto').textContent = '⚡ Vérifier mon dépôt (Auto)';
   $('shop-vip-code').value = '';
   $('btn-redeem-shop-vip').disabled = false;
-  $('btn-redeem-shop-vip').textContent = '🔓 Activer mon Code VIP';
+  $('btn-redeem-shop-vip').textContent = 'Activer';
   $('shop-modal').classList.remove('hidden');
 }
 
 function closeShopModal() {
+  stopAutoClaimPolling();
   $('shop-modal').classList.add('hidden');
   pendingShopItem = null;
 }
@@ -713,12 +728,13 @@ $('btn-copy-momo').addEventListener('click', () => {
   const momo = getMomoDetails();
   navigator.clipboard?.writeText(momo.rawNumber).catch(() => {});
   playSfx('pop');
-  showAlert(`Numéro ${momo.number} copié ! Fais ton dépôt Moov Money puis confirme sur WhatsApp.`, 'success', {
+  showAlert(`Numéro ${momo.number} copié ! Fais ton dépôt Moov Money puis clique sur Vérifier.`, 'success', {
     title: '📋 Numéro copié'
   });
 });
 
 function completeVerifiedPurchase(item) {
+  stopAutoClaimPolling();
   if (item.type === 'pack') {
     unlockedPacks.add(item.packId || item.id);
     persistUnlockedPacks();
@@ -726,7 +742,7 @@ function completeVerifiedPurchase(item) {
     if (currentRoom && currentRoom.hostId === socket.id) {
       socket.emit('select_pack', selectedPackId);
     }
-    showAlert(`${item.title} débloqué 🔥`, 'success', { title: '🔓 Code VIP activé !' });
+    showAlert(`${item.title} débloqué 🔥`, 'success', { title: '🔓 Déblocage réussi !' });
   } else if (item.type === 'coins') {
     showAlert(`+${item.coins} 🪙 créditées !`, 'success', { title: '🪙 Recharge activée !' });
     flyCoinsToWallet(8);
@@ -747,6 +763,81 @@ function completeVerifiedPurchase(item) {
   $('boutique-modal').classList.add('hidden');
   closeShopModal();
 }
+
+async function callClaimSms(itemId, phone) {
+  const res = await fetch('/api/payments/claim-sms', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      itemId,
+      phone,
+      socketId: socket.id,
+      roomCode: currentRoom?.code || ''
+    })
+  });
+  return res.json().catch(() => ({}));
+}
+
+async function startAutoClaimCheck() {
+  if (!pendingShopItem) return;
+  const rawPhone = $('shop-sender-phone').value.trim();
+  if (rawPhone.replace(/\D/g, '').length < 8) {
+    showAlert('Entre le numéro Moov Money qui a envoyé le dépôt (ex: 062 12 34 56).', 'warning', {
+      title: 'Numéro requis'
+    });
+    $('shop-sender-phone').focus();
+    return;
+  }
+
+  const btn = $('btn-claim-auto');
+  const box = $('auto-claim-box');
+  const boxText = $('auto-claim-text');
+  const targetItemId = pendingShopItem.id;
+
+  btn.disabled = true;
+  btn.textContent = '⏳ Vérification en cours...';
+  box.classList.remove('hidden');
+  boxText.textContent = '⏳ Recherche de ton dépôt Moov Money...';
+
+  try {
+    const first = await callClaimSms(targetItemId, rawPhone);
+    if (first.approved && first.item) {
+      completeVerifiedPurchase(first.item);
+      return;
+    }
+  } catch (_) {}
+
+  let attempts = 0;
+  stopAutoClaimPolling();
+  autoClaimTimer = setInterval(async () => {
+    attempts += 1;
+    const remainingSec = Math.max(0, (20 - attempts) * 3);
+    if (attempts >= 20) {
+      stopAutoClaimPolling();
+      btn.disabled = false;
+      btn.textContent = '⚡ Vérifier mon dépôt (Auto)';
+      boxText.textContent =
+        '⏱️ Dépôt pas encore détecté. Vérifie que le SMS Moov est envoyé ou clique sur WhatsApp ci-dessous.';
+      return;
+    }
+
+    boxText.textContent = `⏳ Attente du SMS Moov Money... (${remainingSec}s)`;
+    try {
+      const data = await callClaimSms(targetItemId, rawPhone);
+      if (data.approved && data.item) {
+        completeVerifiedPurchase(data.item);
+      }
+    } catch (_) {}
+  }, 3000);
+}
+
+$('btn-claim-auto').addEventListener('click', startAutoClaimCheck);
+$('shop-sender-phone').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    startAutoClaimCheck();
+  }
+});
 
 async function redeemVipCode(rawCode, triggerBtn, idleLabel) {
   const cleaned = String(rawCode || '').trim().toUpperCase();
@@ -790,13 +881,13 @@ async function redeemVipCode(rawCode, triggerBtn, idleLabel) {
 }
 
 $('btn-redeem-shop-vip').addEventListener('click', () => {
-  redeemVipCode($('shop-vip-code').value, $('btn-redeem-shop-vip'), '🔓 Activer mon Code VIP');
+  redeemVipCode($('shop-vip-code').value, $('btn-redeem-shop-vip'), 'Activer');
 });
 
 $('shop-vip-code').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
-    redeemVipCode($('shop-vip-code').value, $('btn-redeem-shop-vip'), '🔓 Activer mon Code VIP');
+    redeemVipCode($('shop-vip-code').value, $('btn-redeem-shop-vip'), 'Activer');
   }
 });
 

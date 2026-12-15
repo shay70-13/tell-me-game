@@ -1,7 +1,7 @@
-const CACHE_NAME = 'tellme-shell-v14';
+const CACHE_NAME = 'tellme-shell-v15';
 const SHELL_ASSETS = [
   '/',
-  '/style.css?v=14',
+  '/style.css?v=15',
   '/icon.svg',
   '/gabao-vision.jpg',
   '/manifest.json'

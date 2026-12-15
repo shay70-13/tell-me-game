@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=14" />
+  <link rel="stylesheet" href="style.css?v=15" />
 </head>
 <body>
   <div class="bg-vip"></div>
@@ -125,17 +125,25 @@
         </div>
 
         <div class="momo-step-box">
-          <span class="field-label">2️⃣ Confirme ton dépôt sur WhatsApp pour recevoir ton Code VIP</span>
-          <a id="btn-whatsapp-confirm" href="#" target="_blank" rel="noopener noreferrer" class="btn-vip btn-whatsapp btn-lg">💬 Envoyer ma preuve sur WhatsApp</a>
-        </div>
-
-        <div class="momo-step-box">
-          <label class="field-label" for="shop-vip-code">3️⃣ Entre ton Code VIP reçu</label>
-          <input id="shop-vip-code" class="vip-code-input" type="text" maxlength="28" placeholder="Ex: TM-HOT-XXXX-YYYY" autocomplete="off" />
+          <label class="field-label" for="shop-sender-phone">2️⃣ Entre TON numéro Moov Money (qui a envoyé)</label>
+          <input id="shop-sender-phone" type="tel" maxlength="16" placeholder="Ex: 062 12 34 56" autocomplete="tel" />
+          <div id="auto-claim-box" class="auto-claim-box hidden">
+            <p id="auto-claim-text">⏳ Recherche de ton dépôt Moov Money...</p>
+          </div>
         </div>
       </div>
       <div class="shop-actions">
-        <button id="btn-redeem-shop-vip" type="button" class="btn-vip btn-gold-cta btn-lg">🔓 Activer mon Code VIP</button>
+        <button id="btn-claim-auto" type="button" class="btn-vip btn-gold-cta btn-lg">⚡ Vérifier mon dépôt (Auto)</button>
+        <details class="vip-fallback-details">
+          <summary>💬 Besoin d’aide ou tu as déjà un Code VIP ?</summary>
+          <div style="margin-top:10px;">
+            <a id="btn-whatsapp-confirm" href="#" target="_blank" rel="noopener noreferrer" class="btn-vip btn-whatsapp btn-sm">💬 Contacter sur WhatsApp</a>
+            <div class="vip-code-row" style="margin-top:10px;margin-bottom:0;">
+              <input id="shop-vip-code" class="vip-code-input" type="text" maxlength="28" placeholder="Ex: TM-HOT-XXXX-YYYY" autocomplete="off" />
+              <button id="btn-redeem-shop-vip" type="button" class="btn-vip btn-violet btn-xs">Activer</button>
+            </div>
+          </div>
+        </details>
         <button id="btn-shop-cancel" type="button" class="btn-vip btn-ghost btn-sm" style="width:100%;margin-top:8px;">Plus tard</button>
       </div>
     </div>
@@ -149,7 +157,7 @@
         <button id="btn-close-boutique" class="icon-btn-sm">✕</button>
       </div>
       <h3 style="margin-bottom:4px;">Recharges & Packs VIP</h3>
-      <p class="muted" style="margin-bottom:12px;">Dépôt direct sur Moov Money → Confirmation WhatsApp → Déblocage instantané par Code VIP.</p>
+      <p class="muted" style="margin-bottom:12px;">Dépôt Moov Money → Déblocage automatique instantané (ou Code VIP).</p>
       <div class="vip-code-row">
         <input id="boutique-vip-code" class="vip-code-input" type="text" maxlength="28" placeholder="🎟️ Code VIP (TM-...)" autocomplete="off" />
         <button id="btn-boutique-redeem" type="button" class="btn-vip btn-gold-cta btn-xs">Activer</button>
@@ -553,7 +561,7 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="assets.js?v=14"></script>
-  <script src="app.js?v=14"></script>
+  <script src="assets.js?v=15"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>
