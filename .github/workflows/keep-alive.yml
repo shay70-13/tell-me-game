@@ -2,7 +2,7 @@ name: Keep Tell Me Awake
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 jobs:
@@ -10,4 +10,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Ping Tell Me Render server
-        run: curl -fsS https://tell-me-game.onrender.com/health
+        run: curl -fsS --max-time 60 --retry 2 https://tell-me-game.onrender.com/health

@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=12" />
+  <link rel="stylesheet" href="style.css?v=13" />
 </head>
 <body>
   <div class="bg-vip"></div>
@@ -74,6 +74,8 @@
       <div id="loader-mascot" class="loader-mascot"></div>
       <h3 id="loading-title">Connexion au club VIP...</h3>
       <p id="loading-sub" class="muted">Reconnexion automatique en cours</p>
+      <div class="wakeup-bar"><div class="wakeup-bar-fill"></div></div>
+      <button id="btn-retry-connect" type="button" class="btn-vip btn-ghost btn-sm hidden" style="margin-top:14px;">🔄 Réessayer la connexion</button>
     </div>
   </div>
 
@@ -173,7 +175,8 @@
       </div>
     </header>
 
-    <div id="toast" class="toast hidden"></div>
+    <div id="network-banner" class="network-banner hidden" role="status" aria-live="polite"></div>
+    <div id="alert-stack" class="alert-stack" aria-live="polite" aria-atomic="false"></div>
 
     <!-- 1. ÉCRAN ACCUEIL (Ultra-Clean Mobile Pro) -->
     <section id="screen-home" class="screen active">
@@ -543,7 +546,7 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="assets.js?v=11"></script>
-  <script src="app.js?v=11"></script>
+  <script src="assets.js?v=13"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>

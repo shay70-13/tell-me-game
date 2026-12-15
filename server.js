@@ -2,6 +2,7 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
+const fs = require('fs');
 const { PACKS, COIN_BUNDLES, getShopItemById, BOT_PROFILES, BOT_MESSAGES, BOT_AVEUX } = require('./data/packs');
 const {
   getSingPayConfig,
@@ -11,19 +12,117 @@ const {
 } = require('./payments/singpay');
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
 const server = http.createServer(app);
 const io = new Server(server, {
-  maxHttpBufferSize: 1e6
+  maxHttpBufferSize: 9e5
 });
 
 const redeemedTransactions = new Map();
 const pendingTransactions = new Map();
 
-app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.json());
+// =========================================================================
+// SÉCURITÉ, EN-TÊTES HTTP, ANTI-ABU / RATE-LIMITING & MOTEUR D'ALERTES
+// =========================================================================
+const securityAlerts = [];
+const httpRateBuckets = new Map();
+const socketRateBuckets = new Map();
+
+function logSecurityAlert(level, code, details = {}) {
+  const entry = {
+    ts: new Date().toISOString(),
+    level,
+    code,
+    ...details
+  };
+  securityAlerts.push(entry);
+  if (securityAlerts.length > 100) securityAlerts.shift();
+  const tag = `[SECURITY:${level.toUpperCase()}] ${code}`;
+  if (level === 'error' || level === 'critical') {
+    console.error(tag, JSON.stringify(details));
+  } else {
+    console.warn(tag, JSON.stringify(details));
+  }
+}
+
+function emitAlert(socket, type, message, title) {
+  if (!socket) return;
+  socket.emit('server_alert', {
+    type: type || 'info',
+    title: title || undefined,
+    message,
+    ts: Date.now()
+  });
+}
+
+function sanitizeText(val, maxLen = 140) {
+  if (typeof val !== 'string') return '';
+  return val
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/[<>]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function checkRateLimit(bucketMap, key, limit, windowMs) {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  const arr = (bucketMap.get(key) || []).filter((t) => t > cutoff);
+  if (arr.length >= limit) {
+    bucketMap.set(key, arr);
+    return false;
+  }
+  arr.push(now);
+  bucketMap.set(key, arr);
+  return true;
+}
+
+// Security headers on all responses
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+  );
+  next();
+});
+
+// Block direct access to sensitive files, dotfiles and server source directories
+app.use((req, res, next) => {
+  if (/^\/(\.|server\.js|package(-lock)?\.json|render\.yaml|capacitor\.config\.json|payments\/|data\/|scripts\/)/i.test(req.path)) {
+    logSecurityAlert('warn', 'FORBIDDEN_PATH_PROBE', { ip: req.ip, path: req.path });
+    return res.status(403).json({ error: 'Accès interdit.' });
+  }
+  next();
+});
+
+const distDir = path.join(__dirname, 'dist');
+const publicDir = path.join(__dirname, 'public');
+const staticRoot = fs.existsSync(path.join(distDir, 'index.html')) ? distDir : publicDir;
+
+app.use(
+  express.static(staticRoot, {
+    dotfiles: 'deny',
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else {
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+      }
+    }
+  })
+);
+app.use(express.json({ limit: '50kb' }));
 
 // Lightweight health check for anti-sleep pings (Cron-job.org / UptimeRobot / GitHub Actions)
 app.get('/health', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   res.status(200).json({
     status: 'ok',
     game: 'tell-me',
@@ -47,6 +146,10 @@ app.get('/api/shop/catalog', (_req, res) => {
 });
 
 app.post('/api/payments/create', async (req, res) => {
+  if (!checkRateLimit(httpRateBuckets, `pay_create:${req.ip}`, 10, 60000)) {
+    logSecurityAlert('warn', 'HTTP_PAYMENT_RATE_LIMIT', { ip: req.ip, endpoint: '/api/payments/create' });
+    return res.status(429).json({ error: 'Trop de requêtes. Patiente quelques secondes.' });
+  }
   try {
     const { itemId, phone, operator, roomCode } = req.body || {};
     const item = getShopItemById(itemId);
@@ -115,6 +218,10 @@ app.post('/api/payments/create', async (req, res) => {
 });
 
 app.post('/api/payments/verify', async (req, res) => {
+  if (!checkRateLimit(httpRateBuckets, `pay_verify:${req.ip}`, 10, 60000)) {
+    logSecurityAlert('warn', 'HTTP_PAYMENT_RATE_LIMIT', { ip: req.ip, endpoint: '/api/payments/verify' });
+    return res.status(429).json({ error: 'Trop de requêtes. Patiente quelques secondes.' });
+  }
   try {
     const { transactionId, reference, itemId, socketId, roomCode } = req.body || {};
     const lookupKey = String(transactionId || reference || '');
@@ -151,9 +258,10 @@ app.post('/api/payments/verify', async (req, res) => {
       return res.status(400).json({ error: 'Article acheté introuvable.' });
     }
 
-    redeemedTransactions.set(lookupKey, item);
-    if (tx.id) redeemedTransactions.set(tx.id, item);
-    if (tx.reference) redeemedTransactions.set(tx.reference, item);
+    const savedItem = { ...item, _redeemedAt: Date.now() };
+    redeemedTransactions.set(lookupKey, savedItem);
+    if (tx.id) redeemedTransactions.set(tx.id, savedItem);
+    if (tx.reference) redeemedTransactions.set(tx.reference, savedItem);
 
     const activeRoomCode = roomCode || pending?.roomCode;
     if (activeRoomCode && rooms.has(activeRoomCode)) {
@@ -262,6 +370,7 @@ function getRoomStateForClients(room) {
 }
 
 function broadcastRoom(room) {
+  room.lastActivityAt = Date.now();
   io.to(room.code).emit('room_state', getRoomStateForClients(room));
 }
 
@@ -300,6 +409,9 @@ function submitMessageForPlayer(room, player, targetId, category, text) {
   if (room.phase !== 'writing') return;
   if (room.submissions.some((s) => s.authorId === player.id)) return;
 
+  const cleanText = sanitizeText(text, 220);
+  if (cleanText.length < 1) return;
+
   const isSelfConfession = category === 'aveu';
   let target = null;
   if (!isSelfConfession) {
@@ -314,7 +426,7 @@ function submitMessageForPlayer(room, player, targetId, category, text) {
     authorName: player.name,
     targetId: target ? target.id : null,
     category: category || 'confession',
-    text: text.trim().slice(0, 220),
+    text: cleanText,
     hintRevealed: false
   });
 
@@ -664,10 +776,22 @@ io.on('connection', (socket) => {
   socket.emit('packs_list', Object.values(PACKS));
 
   socket.on('create_room', ({ name, avatar, isLocalMode }) => {
+    if (!checkRateLimit(socketRateBuckets, `create:${socket.id}`, 4, 60000)) {
+      logSecurityAlert('warn', 'SOCKET_CREATE_RATE_LIMIT', { socketId: socket.id });
+      emitAlert(socket, 'warning', 'Doucement ! Tu crées des salons trop rapidement.', 'Limite atteinte');
+      return;
+    }
+    if (rooms.size >= 500) {
+      logSecurityAlert('warn', 'MAX_ROOMS_REACHED', { rooms: rooms.size });
+      emitAlert(socket, 'warning', 'Le serveur accueille beaucoup de parties. Réessaie dans un instant.', 'Serveur saturé');
+      return;
+    }
+
     const code = generateRoomCode();
+    const cleanName = sanitizeText(name, 16) || 'Hôte';
     const player = {
       id: socket.id,
-      name: (name || 'Hôte').trim().slice(0, 16),
+      name: cleanName,
       avatar: avatar || 'amina',
       score: 0,
       coins: 120,
@@ -688,6 +812,7 @@ io.on('connection', (socket) => {
       currentRound: 0,
       isTutorialRound: true,
       phase: 'lobby',
+      lastActivityAt: Date.now(),
       players: [player],
       spectators: [],
       customDares: [],
@@ -724,7 +849,7 @@ io.on('connection', (socket) => {
       socket.emit('error_msg', 'Salon complet (10 joueurs max).');
       return;
     }
-    const cleanName = (name || '').trim().slice(0, 16);
+    const cleanName = sanitizeText(name, 16);
     if (!cleanName) {
       socket.emit('error_msg', 'Entre un prénom pour ce joueur !');
       return;
@@ -756,7 +881,12 @@ io.on('connection', (socket) => {
   });
 
   socket.on('join_room', ({ code, name, avatar, isSpectator }) => {
-    const cleanCode = (code || '').trim().toUpperCase();
+    if (!checkRateLimit(socketRateBuckets, `join:${socket.id}`, 12, 60000)) {
+      logSecurityAlert('warn', 'SOCKET_JOIN_RATE_LIMIT', { socketId: socket.id });
+      emitAlert(socket, 'security', 'Trop de tentatives de connexion au salon. Patiente 1 minute.', 'Sécurité');
+      return;
+    }
+    const cleanCode = sanitizeText(code, 8).toUpperCase();
     const room = rooms.get(cleanCode);
     if (!room) {
       socket.emit('error_msg', `Salon "${cleanCode}" introuvable.`);
@@ -766,7 +896,7 @@ io.on('connection', (socket) => {
     if (isSpectator) {
       const spec = {
         id: socket.id,
-        name: (name || 'Viewer').trim().slice(0, 16),
+        name: sanitizeText(name, 16) || 'Viewer',
         avatar: avatar || '👁️'
       };
       room.spectators.push(spec);
@@ -789,7 +919,7 @@ io.on('connection', (socket) => {
 
     const player = {
       id: socket.id,
-      name: (name || 'Joueur').trim().slice(0, 16),
+      name: sanitizeText(name, 16) || 'Joueur',
       avatar: avatar || '🔥',
       score: 0,
       coins: 120,
@@ -866,12 +996,13 @@ io.on('connection', (socket) => {
 
   socket.on('submit_message', ({ targetId, category, text, playerId }) => {
     const room = rooms.get(socket.data.roomCode);
-    if (!room || !text || !text.trim()) return;
+    const cleanText = sanitizeText(text, 220);
+    if (!room || cleanText.length < 1) return;
     const actingId = room.hostId === socket.id && playerId ? playerId : socket.id;
     const player = room.players.find((p) => p.id === actingId);
     if (!player) return;
     if (actingId !== socket.id && !player.isLocal) return;
-    submitMessageForPlayer(room, player, targetId, category, text);
+    submitMessageForPlayer(room, player, targetId, category, cleanText);
   });
 
   socket.on('cast_vote', (payload) => {
@@ -970,6 +1101,14 @@ io.on('connection', (socket) => {
     const player = room.players.find((p) => p.id === socket.id);
     if (!player) return;
 
+    const now = Date.now();
+    if (socket.data.lastAdRewardAt && now - socket.data.lastAdRewardAt < 45000) {
+      logSecurityAlert('warn', 'AD_REWARD_COOLDOWN_BYPASS', { socketId: socket.id, room: room.code });
+      emitAlert(socket, 'security', 'Patiente 45 secondes avant de réclamer une nouvelle récompense.', 'Anti-triche');
+      return;
+    }
+    socket.data.lastAdRewardAt = now;
+
     player.coins += 60;
     addSystemChat(room, `🎬 ${player.name} a gagné +60 🪙 via une pub récompensée !`);
     broadcastRoom(room);
@@ -977,8 +1116,9 @@ io.on('connection', (socket) => {
 
   socket.on('add_custom_dare', (dareText) => {
     const room = rooms.get(socket.data.roomCode);
-    if (!room || room.hostId !== socket.id || !dareText || !dareText.trim()) return;
-    room.customDares.push(dareText.trim().slice(0, 140));
+    const cleanDare = sanitizeText(dareText, 140);
+    if (!room || room.hostId !== socket.id || !cleanDare) return;
+    room.customDares.push(cleanDare);
     addSystemChat(room, `✨ L'hôte a ajouté un gage perso (${room.customDares.length} au total) !`);
     broadcastRoom(room);
   });
@@ -1038,6 +1178,7 @@ io.on('connection', (socket) => {
   socket.on('send_reaction', (emoji) => {
     const room = rooms.get(socket.data.roomCode);
     if (!room || !emoji) return;
+    if (!checkRateLimit(socketRateBuckets, `react:${socket.id}`, 12, 10000)) return;
     const allowed = ['😂', '😱', '🔥', '🧢', '💀', '❤️'];
     if (!allowed.includes(emoji)) return;
     io.to(room.code).emit('live_reaction', { emoji });
@@ -1045,7 +1186,12 @@ io.on('connection', (socket) => {
 
   socket.on('send_chat', (msg) => {
     const room = rooms.get(socket.data.roomCode);
-    if (!room || !msg || !msg.trim()) return;
+    const cleanMsg = sanitizeText(msg, 140);
+    if (!room || !cleanMsg) return;
+    if (!checkRateLimit(socketRateBuckets, `chat:${socket.id}`, 15, 15000)) {
+      emitAlert(socket, 'warning', 'Tu envoies trop de messages d’un coup. Ralentis un peu !', 'Anti-spam');
+      return;
+    }
     const senderObj = socket.data.isSpectator
       ? room.spectators.find((s) => s.id === socket.id)
       : room.players.find((p) => p.id === socket.id);
@@ -1054,7 +1200,7 @@ io.on('connection', (socket) => {
       id: Date.now() + Math.random(),
       sender: socket.data.isSpectator ? `${senderObj.name} (Stream)` : senderObj.name,
       avatar: senderObj.avatar,
-      text: msg.trim().slice(0, 140),
+      text: cleanMsg,
       time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
     });
     if (room.chat.length > 35) room.chat = room.chat.slice(-30);
@@ -1064,8 +1210,15 @@ io.on('connection', (socket) => {
   socket.on('send_voice_note', ({ audioDataUrl, durationSec }) => {
     const room = rooms.get(socket.data.roomCode);
     if (!room || typeof audioDataUrl !== 'string') return;
-    if (!audioDataUrl.startsWith('data:audio/') || audioDataUrl.length > 750000) {
-      socket.emit('error_msg', 'Note vocale trop longue (15s max).');
+    if (!checkRateLimit(socketRateBuckets, `voice:${socket.id}`, 4, 30000)) {
+      emitAlert(socket, 'warning', 'Patiente quelques secondes avant d’envoyer une autre note vocale.', 'Anti-spam vocal');
+      return;
+    }
+    if (
+      !/^data:audio\/[a-z0-9.+-]+(?:;[a-z0-9=.-]+)*;base64,[a-z0-9+/=]+$/i.test(audioDataUrl) ||
+      audioDataUrl.length > 750000
+    ) {
+      socket.emit('error_msg', 'Note vocale invalide ou trop longue (15s max).');
       return;
     }
     const senderObj = socket.data.isSpectator
@@ -1126,10 +1279,46 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     leaveCurrentRoom();
+    for (const prefix of ['create:', 'join:', 'react:', 'chat:', 'voice:']) {
+      socketRateBuckets.delete(prefix + socket.id);
+    }
   });
+});
+
+// Nettoyage périodique (salons inactifs > 3h, transactions expirées, buckets rate-limit)
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of rooms.entries()) {
+    if (now - (room.lastActivityAt || 0) > 3 * 60 * 60 * 1000) {
+      rooms.delete(code);
+    }
+  }
+  for (const [k, tx] of pendingTransactions.entries()) {
+    if (now - (tx?.createdAt || 0) > 2 * 60 * 60 * 1000) {
+      pendingTransactions.delete(k);
+    }
+  }
+  for (const [k, item] of redeemedTransactions.entries()) {
+    if (item && item._redeemedAt && now - item._redeemedAt > 24 * 60 * 60 * 1000) {
+      redeemedTransactions.delete(k);
+    }
+  }
+  for (const [k, arr] of httpRateBuckets.entries()) {
+    const fresh = arr.filter((t) => t > now - 60000);
+    if (fresh.length === 0) httpRateBuckets.delete(k);
+    else httpRateBuckets.set(k, fresh);
+  }
+}, 10 * 60 * 1000).unref();
+
+process.on('uncaughtException', (err) => {
+  logSecurityAlert('critical', 'UNCAUGHT_EXCEPTION', { message: err?.message || String(err) });
+});
+
+process.on('unhandledRejection', (reason) => {
+  logSecurityAlert('error', 'UNHANDLED_REJECTION', { message: reason?.message || String(reason) });
 });
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
-  console.log(`Tell Me server running on http://localhost:${PORT}`);
+  console.log(`Tell Me server running on http://localhost:${PORT} (static: ${path.basename(staticRoot)})`);
 });

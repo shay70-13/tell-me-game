@@ -240,23 +240,164 @@ h1, h2, h3, .brand-logo, .big-num, .big-score {
   transition: transform 0.75s cubic-bezier(0.2, 0.85, 0.3, 1), opacity 0.75s ease;
 }
 
-/* Toast */
-.toast {
+/* Centralized Alert Stack & Network Banner */
+.network-banner {
+  position: sticky;
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  z-index: 980;
+  margin: 0 auto 12px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  font-weight: 800;
+  font-size: 0.86rem;
+  text-align: center;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+}
+
+.network-banner.is-waking {
+  background: rgba(245, 197, 66, 0.18);
+  border-color: rgba(245, 197, 66, 0.6);
+  color: #fde68a;
+}
+
+.network-banner.is-offline {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: #f59e0b;
+  color: #fef3c7;
+}
+
+.network-banner.is-error {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: #ef4444;
+  color: #fecaca;
+}
+
+.alert-stack {
   position: fixed;
-  top: 70px;
+  top: calc(env(safe-area-inset-top, 0px) + 66px);
   left: 50%;
   transform: translateX(-50%);
-  background: #171f54;
-  border: 1.5px solid var(--gold);
-  color: #fff;
-  padding: 12px 20px;
+  width: min(92vw, 420px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 1200;
+  pointer-events: none;
+}
+
+.alert-toast {
+  pointer-events: auto;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px 14px;
   border-radius: 16px;
-  font-weight: 800;
-  font-size: 0.9rem;
-  z-index: 1000;
+  background: rgba(18, 25, 68, 0.96);
+  border: 1.5px solid rgba(168, 85, 247, 0.55);
+  color: #fff;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
-  max-width: 92vw;
-  text-align: center;
+  backdrop-filter: blur(14px);
+  animation: alertSlideIn 0.24s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.alert-toast.is-leaving {
+  opacity: 0;
+  transform: translateY(-10px) scale(0.96);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+@keyframes alertSlideIn {
+  from { opacity: 0; transform: translateY(-12px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.alert-toast.alert-info { border-color: rgba(168, 85, 247, 0.65); }
+.alert-toast.alert-success { border-color: #22c55e; background: rgba(11, 44, 34, 0.96); }
+.alert-toast.alert-warning { border-color: #f59e0b; background: rgba(48, 32, 12, 0.96); }
+.alert-toast.alert-error { border-color: #ef4444; background: rgba(54, 15, 26, 0.96); }
+.alert-toast.alert-security { border-color: #38bdf8; background: rgba(10, 30, 58, 0.97); }
+
+.alert-icon {
+  font-size: 1.2rem;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.alert-content {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.alert-title {
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  opacity: 0.9;
+  margin-bottom: 2px;
+}
+
+.alert-msg {
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.alert-close {
+  background: rgba(255, 255, 255, 0.1);
+  border: none;
+  color: #fff;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.alert-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.5);
+  transform-origin: left center;
+  animation: alertDrain var(--alert-ms, 3800ms) linear forwards;
+}
+
+@keyframes alertDrain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+.wakeup-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-top: 14px;
+}
+
+.wakeup-bar-fill {
+  width: 45%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gold), var(--violet-light));
+  animation: wakeupSlide 1.4s ease-in-out infinite;
+}
+
+@keyframes wakeupSlide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(240%); }
 }
 
 /* Glass Cards */

@@ -1,4 +1,13 @@
-const socket = io();
+(() => {
+  'use strict';
+
+const socket = io({
+  reconnection: true,
+  reconnectionAttempts: Infinity,
+  reconnectionDelay: 1000,
+  reconnectionDelayMax: 5000,
+  timeout: 20000
+});
 const { AVATAR_ROSTER, getMascotSVG, getAvatarSVG, getPackArtworkSVG, getOnboardingSlides } = window.TellMeAssets;
 
 let myAvatar = AVATAR_ROSTER[0].id;
@@ -24,6 +33,19 @@ let lastChatLen = 0;
 let tensionTimer = null;
 
 const $ = (id) => document.getElementById(id);
+
+function escapeHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isSafeAudioDataUrl(url) {
+  return typeof url === 'string' && /^data:audio\/[a-z0-9.+-]+(?:;[a-z0-9=.-]+)*;base64,[a-z0-9+/=]+$/i.test(url);
+}
 
 // Inject Mascot SVGs
 $('topbar-mascot').innerHTML = getMascotSVG(36);
@@ -284,12 +306,102 @@ $('btn-leave-confirm').addEventListener('click', () => {
   showToast('Tu as quitté la partie.');
 });
 
-function showToast(msg) {
-  const toast = $('toast');
-  toast.textContent = msg;
-  toast.classList.remove('hidden');
-  clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => toast.classList.add('hidden'), 3200);
+const ALERT_META = {
+  info: { icon: '💬', title: 'Info', duration: 3800 },
+  success: { icon: '✅', title: 'Confirmé', duration: 3600 },
+  warning: { icon: '⚠️', title: 'Attention', duration: 4200 },
+  error: { icon: '🚨', title: 'Erreur', duration: 5000 },
+  security: { icon: '🛡️', title: 'Sécurité', duration: 4800 }
+};
+
+function inferAlertType(msg) {
+  const s = String(msg || '');
+  if (/^[✅🔓🎁🔥🎉]/u.test(s) || /confirmé|débloqué|crédités|copié|connecté/i.test(s)) return 'success';
+  if (/^[⏳⚠️]/u.test(s) || /patiente|attente|autorise|hors-ligne/i.test(s)) return 'warning';
+  if (/^[❌🚨]/u.test(s) || /erreur|introuvable|impossible|trop longue|invalide|refusé|perdue/i.test(s)) return 'error';
+  return 'info';
+}
+
+function showAlert(message, type = 'info', opts = {}) {
+  const stack = $('alert-stack');
+  if (!stack || !message) return;
+
+  const meta = ALERT_META[type] || ALERT_META.info;
+  const duration = typeof opts.duration === 'number' ? opts.duration : meta.duration;
+  const title = opts.title || meta.title;
+  const icon = opts.icon || meta.icon;
+
+  while (stack.children.length >= 3) {
+    stack.firstElementChild.remove();
+  }
+
+  const card = document.createElement('div');
+  card.className = `alert-toast alert-${type}`;
+  card.setAttribute('role', type === 'error' || type === 'security' ? 'alert' : 'status');
+  card.style.setProperty('--alert-ms', `${duration}ms`);
+
+  const iconEl = document.createElement('span');
+  iconEl.className = 'alert-icon';
+  iconEl.textContent = icon;
+
+  const content = document.createElement('div');
+  content.className = 'alert-content';
+
+  const titleEl = document.createElement('div');
+  titleEl.className = 'alert-title';
+  titleEl.textContent = title;
+
+  const msgEl = document.createElement('div');
+  msgEl.className = 'alert-msg';
+  msgEl.textContent = String(message);
+
+  content.appendChild(titleEl);
+  content.appendChild(msgEl);
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'alert-close';
+  closeBtn.setAttribute('aria-label', 'Fermer');
+  closeBtn.textContent = '✕';
+
+  const progress = document.createElement('div');
+  progress.className = 'alert-progress';
+
+  card.appendChild(iconEl);
+  card.appendChild(content);
+  card.appendChild(closeBtn);
+  card.appendChild(progress);
+  stack.appendChild(card);
+
+  let removed = false;
+  const dismiss = () => {
+    if (removed) return;
+    removed = true;
+    clearTimeout(timer);
+    card.classList.add('is-leaving');
+    setTimeout(() => card.remove(), 220);
+  };
+
+  closeBtn.addEventListener('click', dismiss);
+  const timer = setTimeout(dismiss, duration);
+}
+
+function showToast(msg, type) {
+  showAlert(msg, type || inferAlertType(msg));
+}
+
+function setNetworkBanner(message, variant = 'is-waking') {
+  const banner = $('network-banner');
+  if (!banner) return;
+  if (!message) {
+    banner.classList.add('hidden');
+    banner.textContent = '';
+    banner.classList.remove('is-waking', 'is-offline', 'is-error');
+    return;
+  }
+  banner.classList.remove('hidden', 'is-waking', 'is-offline', 'is-error');
+  banner.classList.add(variant);
+  banner.textContent = message;
 }
 
 function showScreen(screenId) {
@@ -460,11 +572,11 @@ function renderBoutiqueModal() {
         <div class="boutique-left">
           <div class="boutique-coin-icon">🪙</div>
           <div>
-            <div class="boutique-title">${b.title}</div>
-            <div class="boutique-tag">${b.tag} • ${b.price}</div>
+            <div class="boutique-title">${escapeHtml(b.title)}</div>
+            <div class="boutique-tag">${escapeHtml(b.tag)} • ${escapeHtml(b.price)}</div>
           </div>
         </div>
-        <button type="button" class="btn-vip btn-gold-cta btn-xs" data-buy-coins="${b.id}">${b.price}</button>
+        <button type="button" class="btn-vip btn-gold-cta btn-xs" data-buy-coins="${escapeHtml(b.id)}">${escapeHtml(b.price)}</button>
       </div>`
     )
     .join('');
@@ -478,12 +590,12 @@ function renderBoutiqueModal() {
         <div class="boutique-left">
           ${getPackArtworkSVG(p.id)}
           <div>
-            <div class="boutique-title">${p.name}</div>
-            <div class="boutique-tag">${owned ? '✅ DÉBLOQUÉ' : p.badge + ' • ' + p.price}</div>
+            <div class="boutique-title">${escapeHtml(p.name)}</div>
+            <div class="boutique-tag">${owned ? '✅ DÉBLOQUÉ' : escapeHtml(p.badge) + ' • ' + escapeHtml(p.price)}</div>
           </div>
         </div>
-        <button type="button" class="btn-vip ${owned ? 'btn-ghost' : 'btn-violet'} btn-xs" data-buy-pack="${p.id}" ${owned ? 'disabled' : ''}>
-          ${owned ? 'Actif' : p.price}
+        <button type="button" class="btn-vip ${owned ? 'btn-ghost' : 'btn-violet'} btn-xs" data-buy-pack="${escapeHtml(p.id)}" ${owned ? 'disabled' : ''}>
+          ${owned ? 'Actif' : escapeHtml(p.price)}
         </button>
       </div>`;
     })
@@ -1316,18 +1428,166 @@ function launchConfetti() {
   requestAnimationFrame(tick);
 }
 
-// Connection State
+// Connection State, Cold-Start Wake-Up & Alert Engine
+let wasDisconnectedOrWaking = false;
+let wakeOverlayTimer = null;
+let wakeRetryBtnTimer = null;
+let lastRuntimeErrToastAt = 0;
+let lastShieldAlertAt = 0;
+
+function clearWakeTimers() {
+  clearTimeout(wakeOverlayTimer);
+  clearTimeout(wakeRetryBtnTimer);
+  wakeOverlayTimer = null;
+  wakeRetryBtnTimer = null;
+}
+
+function startWakeCheck() {
+  clearWakeTimers();
+  fetch('/health', { cache: 'no-store' }).catch(() => {});
+  if (socket.connected) return;
+
+  wakeOverlayTimer = setTimeout(() => {
+    if (socket.connected) return;
+    wasDisconnectedOrWaking = true;
+    $('loading-overlay').classList.remove('hidden');
+    $('loading-title').textContent = 'Réveil du serveur Gabao Vision...';
+    $('loading-sub').textContent = 'Démarrage en cours (serveur en veille). Connexion automatique...';
+    setNetworkBanner('⏳ Démarrage du serveur en cours, merci de patienter quelques secondes...', 'is-waking');
+  }, 1800);
+
+  wakeRetryBtnTimer = setTimeout(() => {
+    if (!socket.connected) {
+      $('btn-retry-connect')?.classList.remove('hidden');
+      $('loading-sub').textContent = 'Le serveur met un peu plus de temps que prévu à démarrer.';
+    }
+  }, 14000);
+}
+startWakeCheck();
+
+$('btn-retry-connect')?.addEventListener('click', () => {
+  playSfx('pop');
+  $('btn-retry-connect').classList.add('hidden');
+  $('loading-sub').textContent = 'Nouvelle tentative de connexion...';
+  fetch('/health', { cache: 'no-store' }).catch(() => {});
+  if (!socket.connected) socket.connect();
+  startWakeCheck();
+});
+
 socket.on('disconnect', () => {
+  wasDisconnectedOrWaking = true;
   $('loading-overlay').classList.remove('hidden');
   $('loading-title').textContent = 'Connexion perdue...';
   $('loading-sub').textContent = 'Tentative de reconnexion au club VIP';
+  setNetworkBanner('⚠️ Connexion interrompue — reconnexion automatique en cours...', 'is-offline');
 });
 
 socket.on('connect', () => {
+  clearWakeTimers();
   $('loading-overlay').classList.add('hidden');
+  $('btn-retry-connect')?.classList.add('hidden');
+  setNetworkBanner(null);
+  if (wasDisconnectedOrWaking) {
+    wasDisconnectedOrWaking = false;
+    showAlert('Serveur connecté ! Bonne partie 🔥', 'success', { title: 'En ligne' });
+  }
 });
 
-socket.on('error_msg', (msg) => showToast(msg));
+socket.on('connect_error', () => {
+  wasDisconnectedOrWaking = true;
+  setNetworkBanner('⏳ Serveur en cours de réveil ou réseau instable...', 'is-waking');
+});
+
+socket.io.on('reconnect_attempt', (attempt) => {
+  if (attempt >= 3) {
+    $('btn-retry-connect')?.classList.remove('hidden');
+  }
+});
+
+socket.io.on('reconnect_failed', () => {
+  setNetworkBanner('🚨 Impossible de joindre le serveur. Vérifie ta connexion internet.', 'is-error');
+  showAlert('Connexion au serveur impossible. Clique sur Réessayer.', 'error', { title: 'Hors ligne' });
+});
+
+socket.on('server_alert', (payload) => {
+  if (!payload || !payload.message) return;
+  showAlert(payload.message, payload.type || 'info', { title: payload.title });
+});
+
+socket.on('error_msg', (msg) => showAlert(msg, 'error', { title: 'Action impossible' }));
+
+window.addEventListener('offline', () => {
+  setNetworkBanner('📵 Tu es hors-ligne. Vérifie ta connexion internet.', 'is-offline');
+  showAlert('Connexion internet perdue.', 'warning', { title: 'Hors-ligne' });
+});
+
+window.addEventListener('online', () => {
+  setNetworkBanner('🔄 Connexion retrouvée, synchronisation...', 'is-waking');
+  showAlert('Connexion internet rétablie !', 'success', { title: 'De retour en ligne' });
+  fetch('/health', { cache: 'no-store' }).catch(() => {});
+  if (!socket.connected) socket.connect();
+});
+
+window.addEventListener('error', () => {
+  const now = Date.now();
+  if (now - lastRuntimeErrToastAt > 5000) {
+    lastRuntimeErrToastAt = now;
+    showAlert('Une petite anomalie est survenue. Si besoin, recharge la page.', 'error');
+  }
+});
+
+window.addEventListener('unhandledrejection', () => {
+  const now = Date.now();
+  if (now - lastRuntimeErrToastAt > 5000) {
+    lastRuntimeErrToastAt = now;
+    showAlert('Une requête réseau a échoué. Vérifie ta connexion.', 'warning');
+  }
+});
+
+// Client-Side Anti-Inspection Shield (Ctrl+U / DevTools shortcuts / Context menu)
+function triggerShieldAlert() {
+  const now = Date.now();
+  if (now - lastShieldAlertAt < 3000) return;
+  lastShieldAlertAt = now;
+  showAlert('Code protégé — Propriété intellectuelle Gabao Vision.', 'security', {
+    title: '🛡️ Protection active'
+  });
+}
+
+document.addEventListener('keydown', (e) => {
+  const k = (e.key || '').toUpperCase();
+  const ctrlOrMeta = e.ctrlKey || e.metaKey;
+  const blocked =
+    k === 'F12' ||
+    (ctrlOrMeta && !e.shiftKey && (k === 'U' || k === 'S')) ||
+    (ctrlOrMeta && e.shiftKey && (k === 'I' || k === 'J' || k === 'C'));
+  if (blocked) {
+    e.preventDefault();
+    e.stopPropagation();
+    triggerShieldAlert();
+  }
+});
+
+document.addEventListener('contextmenu', (e) => {
+  const t = e.target;
+  const isEditable =
+    t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+  if (!isEditable) {
+    e.preventDefault();
+    triggerShieldAlert();
+  }
+});
+
+if (typeof console !== 'undefined' && console.log) {
+  console.log(
+    '%c⛔ STOP — TELL ME / GABAO VISION',
+    'color:#ef4444;font-size:22px;font-weight:900;'
+  );
+  console.log(
+    '%cCe jeu et son architecture sont protégés (Propriété intellectuelle Gabao Vision).',
+    'color:#a78bfa;font-size:13px;font-weight:700;'
+  );
+}
 socket.on('live_reaction', ({ emoji }) => spawnFloatingEmoji(emoji));
 
 socket.on('packs_list', (packs) => {
@@ -1409,16 +1669,16 @@ function renderPacks() {
     .map((pack) => {
       const locked = pack.isPremium && !unlockedPacks.has(pack.id);
       return `
-      <div class="pack-card ${pack.id === activePackId ? 'selected' : ''}" data-pack="${pack.id}">
+      <div class="pack-card ${pack.id === activePackId ? 'selected' : ''}" data-pack="${escapeHtml(pack.id)}">
         ${getPackArtworkSVG(pack.id)}
         <div class="pack-content">
           <div class="pack-top">
-            <strong>${pack.name}</strong>
+            <strong>${escapeHtml(pack.name)}</strong>
             <span class="pack-badge ${pack.isPremium ? 'vip' : ''}">
-              ${locked ? '🔒 ' : ''}${pack.badge}${pack.isPremium ? ' • ' + pack.price : ''}
+              ${locked ? '🔒 ' : ''}${escapeHtml(pack.badge)}${pack.isPremium ? ' • ' + escapeHtml(pack.price) : ''}
             </span>
           </div>
-          <p class="pack-desc">${pack.description}</p>
+          <p class="pack-desc">${escapeHtml(pack.description)}</p>
         </div>
       </div>`;
     })
@@ -1451,13 +1711,13 @@ function renderLobby(room, isHost) {
       <div class="player-row">
         <div class="player-info">
           ${getAvatarSVG(p.isBot ? 'bot' : p.avatar, 'happy', 42)}
-          <span>${p.name}</span>
+          <span>${escapeHtml(p.name)}</span>
         </div>
         <div>
           <span class="ready-badge ${p.id === room.hostId ? 'host-badge' : ''}">
             ${p.id === room.hostId ? '👑 Hôte' : p.isBot ? '🤖 Bot IA' : p.isLocal ? '📱 Sur ce tél' : '✓ Prêt'}
           </span>
-          ${isHost && p.id !== room.hostId ? `<button type="button" class="remove-player-btn" data-remove="${p.id}">✕</button>` : ''}
+          ${isHost && p.id !== room.hostId ? `<button type="button" class="remove-player-btn" data-remove="${escapeHtml(p.id)}">✕</button>` : ''}
         </div>
       </div>`
     )
@@ -1514,9 +1774,9 @@ function renderGame(room, me, isHost) {
         <div class="score-left">
           <span>${idx === 0 ? '👑' : idx + 1 + '.'}</span>
           ${getAvatarSVG(p.isBot ? 'bot' : p.avatar, idx === 0 ? 'victorious' : 'neutral', 32)}
-          <span>${p.name}</span>
+          <span>${escapeHtml(p.name)}</span>
         </div>
-        <strong class="big-num">${p.score} pts</strong>
+        <strong class="big-num">${Number(p.score) || 0} pts</strong>
       </div>`
     )
     .join('');
@@ -1529,20 +1789,20 @@ function renderGame(room, me, isHost) {
     chatEl.innerHTML = room.chat
       .map((c) => {
         if (c.system) {
-          return `<div class="chat-msg system">${c.text}</div>`;
+          return `<div class="chat-msg system">${escapeHtml(c.text)}</div>`;
         }
-        if (c.audio) {
+        if (c.audio && isSafeAudioDataUrl(c.audio)) {
           const sec = String(c.durationSec || 1).padStart(2, '0');
           return `
             <div class="chat-msg voice-msg">
               <div class="voice-meta">
-                <strong>🎤 ${c.sender}</strong>
-                <span>0:${sec}</span>
+                <strong>🎤 ${escapeHtml(c.sender)}</strong>
+                <span>0:${escapeHtml(sec)}</span>
               </div>
-              <audio class="voice-player" controls preload="metadata" src="${c.audio}"></audio>
+              <audio class="voice-player" controls preload="metadata" src="${escapeHtml(c.audio)}"></audio>
             </div>`;
         }
-        return `<div class="chat-msg"><strong>${c.sender}:</strong> ${c.text}</div>`;
+        return `<div class="chat-msg"><strong>${escapeHtml(c.sender)}:</strong> ${escapeHtml(c.text)}</div>`;
       })
       .join('');
     chatEl.scrollTop = chatEl.scrollHeight;
@@ -1600,9 +1860,9 @@ function renderGame(room, me, isHost) {
     $('target-picker').innerHTML = targets
       .map(
         (t) => `
-        <button type="button" class="target-btn ${t.id === selectedTargetId ? 'selected' : ''}" data-id="${t.id}">
+        <button type="button" class="target-btn ${t.id === selectedTargetId ? 'selected' : ''}" data-id="${escapeHtml(t.id)}">
           ${getAvatarSVG(t.isBot ? 'bot' : t.avatar, t.id === selectedTargetId ? 'shy' : 'neutral', 48)}
-          <span>${t.name}</span>
+          <span>${escapeHtml(t.name)}</span>
         </button>`
       )
       .join('');
@@ -1693,9 +1953,9 @@ function renderGame(room, me, isHost) {
       $('vote-grid').innerHTML = room.players
         .map(
           (p) => `
-          <button type="button" class="target-btn" data-suspect="${p.id}">
+          <button type="button" class="target-btn" data-suspect="${escapeHtml(p.id)}">
             ${getAvatarSVG(p.isBot ? 'bot' : p.avatar, 'shocked', 46)}
-            <span>${p.name}</span>
+            <span>${escapeHtml(p.name)}</span>
           </button>`
         )
         .join('');
@@ -1753,7 +2013,7 @@ function renderGame(room, me, isHost) {
     $('btn-reroll-dare').classList.toggle('hidden', !canReroll);
 
     $('points-list').innerHTML = v.pointsAwarded
-      .map((pt) => `<span class="point-pill">${pt.name} : ${pt.delta}</span>`)
+      .map((pt) => `<span class="point-pill">${escapeHtml(pt.name)} : ${escapeHtml(pt.delta)}</span>`)
       .join('');
 
     $('btn-next-step').classList.toggle('hidden', !isHost);
@@ -1792,9 +2052,9 @@ function renderGame(room, me, isHost) {
       $('mg-vote-grid').innerHTML = room.players
         .map(
           (p) => `
-          <button type="button" class="target-btn" data-mg="${p.id}">
+          <button type="button" class="target-btn" data-mg="${escapeHtml(p.id)}">
             ${getAvatarSVG(p.isBot ? 'bot' : p.avatar, 'neutral', 46)}
-            <span>${p.name}</span>
+            <span>${escapeHtml(p.name)}</span>
           </button>`
         )
         .join('');
@@ -1832,8 +2092,8 @@ function renderGame(room, me, isHost) {
       .map(
         (a) => `
         <div class="award-item">
-          <strong>${a.title} — ${a.player}</strong>
-          <span>${a.detail}</span>
+          <strong>${escapeHtml(a.title)} — ${escapeHtml(a.player)}</strong>
+          <span>${escapeHtml(a.detail)}</span>
         </div>`
       )
       .join('');
@@ -1845,9 +2105,9 @@ function renderGame(room, me, isHost) {
           <div class="score-left">
             <span>#${i + 1}</span>
             ${getAvatarSVG(p.isBot ? 'bot' : p.avatar, i === 0 ? 'victorious' : 'neutral', 30)}
-            <span>${p.name}</span>
+            <span>${escapeHtml(p.name)}</span>
           </div>
-          <strong class="big-num">${p.score} pts</strong>
+          <strong class="big-num">${Number(p.score) || 0} pts</strong>
         </div>`
       )
       .join('');
@@ -1855,3 +2115,4 @@ function renderGame(room, me, isHost) {
     $('btn-play-again').classList.toggle('hidden', !isHost);
   }
 }
+})();

@@ -4,13 +4,19 @@
   "description": "Tell Me - Jeu de soirée en ligne : confessions anonymes, bluff, gages et mini-jeux",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "build": "node scripts/build-dist.js",
+    "postinstall": "node scripts/build-dist.js"
   },
   "engines": {
     "node": ">=18.0.0"
   },
   "dependencies": {
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/cli": "^6.2.4",
+    "@capacitor/core": "^6.2.4",
     "express": "^4.21.2",
-    "socket.io": "^4.8.1"
+    "socket.io": "^4.8.1",
+    "terser": "^5.51.4"
   }
 }
