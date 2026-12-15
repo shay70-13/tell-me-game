@@ -1,7 +1,7 @@
-const CACHE_NAME = 'tellme-shell-v13';
+const CACHE_NAME = 'tellme-shell-v14';
 const SHELL_ASSETS = [
   '/',
-  '/style.css?v=13',
+  '/style.css?v=14',
   '/icon.svg',
   '/gabao-vision.jpg',
   '/manifest.json'
@@ -28,7 +28,12 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/socket.io/') || url.pathname.startsWith('/api/') || url.pathname === '/health') {
+  if (
+    url.pathname.startsWith('/socket.io/') ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/health' ||
+    url.pathname === '/vip-admin'
+  ) {
     return;
   }
 

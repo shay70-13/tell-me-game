@@ -1425,55 +1425,84 @@ input[type="text"]:focus, textarea:focus {
   color: var(--gold-light);
 }
 
-/* SingPay Gabon Operator Tabs & USSD Wait Box */
-.op-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+/* Direct Moov Money + WhatsApp + VIP Code UI */
+.momo-direct-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
 }
 
-.op-btn {
-  background: var(--navy-elevated);
-  border: 1.5px solid rgba(255, 255, 255, 0.12);
-  color: var(--muted);
-  border-radius: 13px;
-  padding: 9px 4px;
-  font-family: inherit;
-  font-weight: 800;
-  font-size: 0.74rem;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
+.momo-step-box {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
 
-.op-btn.active {
-  color: #fff;
-  border-color: var(--gold);
-  background: rgba(245, 197, 66, 0.18);
-}
-
-.gabon-prefix {
-  display: inline-flex;
+.momo-number-row {
+  display: flex;
   align-items: center;
-  padding: 0 12px;
-  background: rgba(7, 10, 30, 0.9);
-  border: 1.5px solid rgba(255, 255, 255, 0.14);
-  border-radius: 14px;
-  font-weight: 900;
-  font-size: 0.88rem;
-  color: var(--gold-light);
-  white-space: nowrap;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.ussd-wait-box {
-  background: rgba(124, 58, 237, 0.22);
-  border: 1.5px solid var(--violet-light);
-  border-radius: 14px;
-  padding: 12px 14px;
-  margin-bottom: 12px;
+.momo-number-pill {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--gold-light);
+  background: rgba(245, 197, 66, 0.14);
+  border: 1.5px solid rgba(245, 197, 66, 0.45);
+  padding: 6px 14px;
+  border-radius: 12px;
+}
+
+.btn-whatsapp {
+  background: linear-gradient(135deg, #22c55e, #16a34a);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  text-decoration: none;
+  box-shadow: 0 8px 22px rgba(22, 163, 74, 0.35);
+  width: 100%;
   text-align: center;
-  font-size: 0.88rem;
+}
+
+.btn-whatsapp:hover {
+  filter: brightness(1.06);
+}
+
+.vip-code-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.vip-code-input {
+  width: 100%;
+  flex: 1;
+  min-width: 0;
+  background: rgba(7, 10, 30, 0.9);
+  border: 1.5px solid rgba(245, 197, 66, 0.45);
+  border-radius: 13px;
+  padding: 11px 13px;
+  color: #fff;
+  font-family: monospace;
   font-weight: 800;
-  color: #f3e8ff;
+  font-size: 0.92rem;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  outline: none;
+}
+
+.vip-code-input:focus {
+  border-color: var(--gold-light);
+  box-shadow: 0 0 0 3px rgba(245, 197, 66, 0.2);
 }
 
 /* Signature Officielle GABAO VISION */

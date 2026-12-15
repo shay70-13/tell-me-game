@@ -237,6 +237,17 @@ const COIN_BUNDLES = [
 ];
 
 function getShopItemById(itemId) {
+  if (itemId === 'all_vip') {
+    return {
+      id: 'all_vip',
+      type: 'all_vip',
+      packIds: Object.values(PACKS).filter((p) => p.isPremium).map((p) => p.id),
+      coins: 500,
+      title: 'Pass VIP Intégral (Tous Packs + 500 🪙)',
+      amountXof: 1500,
+      price: '1 500 FCFA'
+    };
+  }
   const coinBundle = COIN_BUNDLES.find((b) => b.id === itemId);
   if (coinBundle) return coinBundle;
   const pack = PACKS[itemId];

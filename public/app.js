@@ -19,7 +19,18 @@ try {
   const savedPacks = JSON.parse(localStorage.getItem('tellme_unlocked_packs') || '[]');
   savedPacks.forEach((id) => unlockedPacks.add(id));
 } catch (_) {}
-let shopCatalog = { configured: false, env: 'sandbox', coinBundles: [], premiumPacks: [] };
+let shopCatalog = {
+  configured: true,
+  provider: 'moov_direct',
+  momo: {
+    number: '066 03 01 15',
+    rawNumber: '066030115',
+    name: 'GABAO VISION (Hadley)',
+    whatsapp: '24166030115'
+  },
+  coinBundles: [],
+  premiumPacks: []
+};
 let pendingShopItem = null;
 let packsList = [];
 let currentRoom = null;
@@ -642,50 +653,30 @@ $('btn-close-boutique').addEventListener('click', () => {
   $('boutique-modal').classList.add('hidden');
 });
 
-let selectedSingPayOp = 'moov';
-let ussdPollTimer = null;
-
-function setSingPayOperator(op) {
-  selectedSingPayOp = op;
-  document.querySelectorAll('.op-btn').forEach((b) => b.classList.toggle('active', b.dataset.op === op));
-  $('shop-phone-wrap').classList.toggle('hidden', op === 'ext');
-  if (op === 'moov') $('shop-phone').placeholder = 'Ex: 062 12 34 56';
-  else if (op === 'airtel') $('shop-phone').placeholder = 'Ex: 074 12 34 56';
-
-  if (pendingShopItem) {
-    const label = op === 'moov' ? 'Moov Money' : op === 'airtel' ? 'Airtel Money' : 'SingPay';
-    $('btn-shop-pay-momo').textContent = `💳 Payer ${pendingShopItem.price || ''} (${label})`;
-  }
+// =========================================================================
+// BOUTIQUE MOOV MONEY DIRECT + CONFIRMATION WHATSAPP + CODES VIP
+// =========================================================================
+function getMomoDetails() {
+  return (
+    shopCatalog.momo || {
+      number: '066 03 01 15',
+      rawNumber: '066030115',
+      name: 'GABAO VISION (Hadley)',
+      whatsapp: '24166030115'
+    }
+  );
 }
 
-document.querySelectorAll('.op-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    playSfx('pop');
-    setSingPayOperator(btn.dataset.op);
-  });
-});
-
-// Auto-detect Gabon operator (06x = Moov Money, 07x = Airtel Money)
-$('shop-phone').addEventListener('input', () => {
-  if (selectedSingPayOp === 'ext') return;
-  const digits = $('shop-phone').value.replace(/\D/g, '');
-  if (digits.startsWith('07') || digits.startsWith('7')) {
-    if (selectedSingPayOp !== 'airtel') setSingPayOperator('airtel');
-  } else if (digits.startsWith('06') || digits.startsWith('6')) {
-    if (selectedSingPayOp !== 'moov') setSingPayOperator('moov');
-  }
-});
-
-function stopUssdPolling() {
-  if (ussdPollTimer) {
-    clearInterval(ussdPollTimer);
-    ussdPollTimer = null;
-  }
+function buildWhatsAppConfirmUrl(item) {
+  const momo = getMomoDetails();
+  const roomTxt = currentRoom?.code ? ` | Salon : ${currentRoom.code}` : '';
+  const text = `Bonjour Gabao Vision 👋 Je viens de faire un dépôt Moov Money de *${item.price || ''}* sur le ${momo.number} pour *${item.name || item.title}* sur TELL ME${roomTxt}. Voici ma capture / preuve pour recevoir mon Code VIP 🔥`;
+  return `https://wa.me/${momo.whatsapp}?text=${encodeURIComponent(text)}`;
 }
 
 function openShopModal(item) {
-  stopUssdPolling();
   pendingShopItem = item;
+  const momo = getMomoDetails();
   $('shop-pack-badge').textContent = `${item.badge || 'VIP'} • ${item.price || ''}`;
   $('shop-pack-art').innerHTML =
     item.type === 'coins'
@@ -700,15 +691,17 @@ function openShopModal(item) {
     $('shop-pack-sample').textContent = `"${item.prompts.confession[0]}"`;
   }
 
-  $('ussd-wait-box').classList.add('hidden');
-  setSingPayOperator(selectedSingPayOp);
-  $('btn-shop-pay-momo').disabled = false;
-  $('btn-shop-unlock-coins').classList.toggle('hidden', shopCatalog.configured || item.type === 'coins');
+  $('shop-momo-amount').textContent = item.price || '500 FCFA';
+  $('shop-momo-number').textContent = momo.number;
+  $('shop-momo-name').textContent = momo.name;
+  $('btn-whatsapp-confirm').href = buildWhatsAppConfirmUrl(item);
+  $('shop-vip-code').value = '';
+  $('btn-redeem-shop-vip').disabled = false;
+  $('btn-redeem-shop-vip').textContent = '🔓 Activer mon Code VIP';
   $('shop-modal').classList.remove('hidden');
 }
 
 function closeShopModal() {
-  stopUssdPolling();
   $('shop-modal').classList.add('hidden');
   pendingShopItem = null;
 }
@@ -716,8 +709,16 @@ function closeShopModal() {
 $('btn-close-shop').addEventListener('click', closeShopModal);
 $('btn-shop-cancel').addEventListener('click', closeShopModal);
 
+$('btn-copy-momo').addEventListener('click', () => {
+  const momo = getMomoDetails();
+  navigator.clipboard?.writeText(momo.rawNumber).catch(() => {});
+  playSfx('pop');
+  showAlert(`Numéro ${momo.number} copié ! Fais ton dépôt Moov Money puis confirme sur WhatsApp.`, 'success', {
+    title: '📋 Numéro copié'
+  });
+});
+
 function completeVerifiedPurchase(item) {
-  stopUssdPolling();
   if (item.type === 'pack') {
     unlockedPacks.add(item.packId || item.id);
     persistUnlockedPacks();
@@ -725,170 +726,90 @@ function completeVerifiedPurchase(item) {
     if (currentRoom && currentRoom.hostId === socket.id) {
       socket.emit('select_pack', selectedPackId);
     }
-    showToast(`✅ Paiement SingPay confirmé ! ${item.title} débloqué 🔥`);
+    showAlert(`${item.title} débloqué 🔥`, 'success', { title: '🔓 Code VIP activé !' });
   } else if (item.type === 'coins') {
-    showToast(`✅ Paiement SingPay confirmé ! +${item.coins} 🪙 crédités !`);
+    showAlert(`+${item.coins} 🪙 créditées !`, 'success', { title: '🪙 Recharge activée !' });
+    flyCoinsToWallet(8);
+  } else if (item.type === 'all_vip') {
+    (item.packIds || ['hot', 'clash']).forEach((pid) => unlockedPacks.add(pid));
+    persistUnlockedPacks();
+    selectedPackId = 'hot';
+    if (currentRoom && currentRoom.hostId === socket.id) {
+      socket.emit('select_pack', 'hot');
+    }
+    showAlert('Tous les Packs VIP + 500 🪙 ont été débloqués !', 'success', { title: '👑 Pass VIP Intégral !' });
     flyCoinsToWallet(8);
   }
   launchConfetti();
   playSfx('win');
   renderPacks();
+  renderBoutiqueModal();
+  $('boutique-modal').classList.add('hidden');
   closeShopModal();
 }
 
-function startUssdStatusPolling(transactionId, reference, itemId) {
-  stopUssdPolling();
-  let attempts = 0;
-  ussdPollTimer = setInterval(async () => {
-    attempts += 1;
-    if (attempts > 30) {
-      stopUssdPolling();
-      $('ussd-wait-text').textContent = '⏱️ Délai dépassé. Si tu as validé, recharge la page ou réessaie.';
-      $('btn-shop-pay-momo').disabled = false;
-      return;
-    }
-    try {
-      const res = await fetch('/api/payments/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          transactionId,
-          reference,
-          itemId,
-          socketId: socket.id,
-          roomCode: currentRoom?.code || ''
-        })
-      });
-      const data = await res.json();
-      if (data.approved && data.item) {
-        completeVerifiedPurchase(data.item);
-      } else if (data.failed) {
-        stopUssdPolling();
-        $('ussd-wait-text').textContent = '❌ Paiement refusé ou annulé sur le téléphone.';
-        $('btn-shop-pay-momo').disabled = false;
-      }
-    } catch (_) {}
-  }, 3000);
-}
-
-$('btn-shop-pay-momo').addEventListener('click', async () => {
-  if (!pendingShopItem) return;
-  const phoneRaw = $('shop-phone').value.replace(/\s+/g, '');
-  if (selectedSingPayOp !== 'ext' && phoneRaw.replace(/\D/g, '').length < 8) {
-    showToast('Entre un numéro Moov Money (06x) ou Airtel Money (07x) valide.');
-    $('shop-phone').focus();
+async function redeemVipCode(rawCode, triggerBtn, idleLabel) {
+  const cleaned = String(rawCode || '').trim().toUpperCase();
+  if (!cleaned || cleaned.length < 10) {
+    showAlert('Entre un Code VIP complet (ex: TM-HOT-XXXX-YYYY).', 'warning', { title: 'Code requis' });
     return;
   }
 
-  const payBtn = $('btn-shop-pay-momo');
-  payBtn.disabled = true;
-  payBtn.textContent = '⏳ Connexion SingPay...';
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = '⏳ Vérification...';
+  }
 
   try {
-    const res = await fetch('/api/payments/create', {
+    const res = await fetch('/api/vip/redeem', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        itemId: pendingShopItem.id,
-        phone: phoneRaw,
-        operator: selectedSingPayOp,
+        code: cleaned,
+        socketId: socket.id,
         roomCode: currentRoom?.code || ''
       })
     });
-    const data = await res.json();
-    if (!res.ok) {
-      if (data.error === 'SINGPAY_NOT_CONFIGURED' || data.error === 'SINGPAY_PENDING') {
-        showToast('⏳ Paiement Mobile Money bientôt disponible !');
-        if (pendingShopItem.type === 'pack') {
-          $('btn-shop-unlock-coins').textContent = '🎁 Débloquer gratuitement (Offre Lancement)';
-          $('btn-shop-unlock-coins').classList.remove('hidden');
-        }
-      } else {
-        showToast(data.error || 'Paiement indisponible pour le moment, réessaie.');
-      }
-      payBtn.disabled = false;
-      setSingPayOperator(selectedSingPayOp);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.approved || !data.item) {
+      showAlert(data.error || 'Code VIP invalide ou déjà utilisé.', 'error', { title: 'Code refusé' });
       return;
     }
 
-    try {
-      sessionStorage.setItem(
-        'tellme_pending_tx',
-        JSON.stringify({ transactionId: data.transactionId, reference: data.reference, itemId: pendingShopItem.id })
-      );
-    } catch (_) {}
-
-    if (data.mode === 'ext' && data.checkoutUrl) {
-      window.location.href = data.checkoutUrl;
-      return;
-    }
-
-    // Direct USSD Push (Moov Money 62 / Airtel Money 74)
-    $('ussd-wait-box').classList.remove('hidden');
-    $('ussd-wait-text').textContent = data.message || '📲 Valide ton code PIN Mobile Money sur ton téléphone...';
-    payBtn.textContent = '⏳ En attente de validation PIN...';
-    startUssdStatusPolling(data.transactionId, data.reference, pendingShopItem.id);
+    $('shop-vip-code').value = '';
+    $('boutique-vip-code').value = '';
+    completeVerifiedPurchase(data.item);
   } catch (_) {
-    showToast('Erreur réseau vers SingPay.');
-    payBtn.disabled = false;
-    setSingPayOperator(selectedSingPayOp);
-  }
-});
-
-// Fallback Beta Unlock when SingPay keys aren't set yet
-$('btn-shop-unlock-coins').addEventListener('click', () => {
-  if (!pendingShopItem || pendingShopItem.type === 'coins') return;
-  unlockedPacks.add(pendingShopItem.id);
-  persistUnlockedPacks();
-  selectedPackId = pendingShopItem.id;
-  socket.emit('select_pack', selectedPackId);
-  playSfx('win');
-  showToast(`🔓 Pack "${pendingShopItem.name}" débloqué (mode Beta) !`);
-  closeShopModal();
-});
-
-// Verify SingPay External Return (?payment_return=1&ref=...)
-async function checkPaymentReturn() {
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('payment_error')) {
-    showToast('Paiement SingPay annulé ou échoué.');
-  }
-  if (!params.get('payment_return')) return;
-
-  let txId = params.get('id') || params.get('transaction_id');
-  let ref = params.get('ref') || params.get('reference');
-  let itemId = params.get('item');
-  try {
-    const saved = JSON.parse(sessionStorage.getItem('tellme_pending_tx') || 'null');
-    if (!txId && saved?.transactionId) txId = saved.transactionId;
-    if (!ref && saved?.reference) ref = saved.reference;
-    if (!itemId && saved?.itemId) itemId = saved.itemId;
-  } catch (_) {}
-
-  if (!txId && !ref) return;
-  try {
-    const res = await fetch('/api/payments/verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ transactionId: txId, reference: ref, itemId })
-    });
-    const data = await res.json();
-    if (data.approved && data.item) {
-      completeVerifiedPurchase(data.item);
-      try {
-        sessionStorage.removeItem('tellme_pending_tx');
-      } catch (_) {}
-    } else {
-      showToast('Paiement en attente de confirmation SingPay.');
+    showAlert('Impossible de vérifier le code pour le moment. Réessaie.', 'error');
+  } finally {
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = idleLabel;
     }
-  } catch (_) {
-    showToast('Vérification du paiement impossible pour le moment.');
   }
-
-  const cleanUrl = window.location.pathname + (params.get('room') ? `?room=${params.get('room')}` : '');
-  window.history.replaceState({}, '', cleanUrl);
 }
-checkPaymentReturn();
+
+$('btn-redeem-shop-vip').addEventListener('click', () => {
+  redeemVipCode($('shop-vip-code').value, $('btn-redeem-shop-vip'), '🔓 Activer mon Code VIP');
+});
+
+$('shop-vip-code').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    redeemVipCode($('shop-vip-code').value, $('btn-redeem-shop-vip'), '🔓 Activer mon Code VIP');
+  }
+});
+
+$('btn-boutique-redeem').addEventListener('click', () => {
+  redeemVipCode($('boutique-vip-code').value, $('btn-boutique-redeem'), 'Activer');
+});
+
+$('boutique-vip-code').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    redeemVipCode($('boutique-vip-code').value, $('btn-boutique-redeem'), 'Activer');
+  }
+});
 
 // Lobby Controls
 $('btn-copy-code').addEventListener('click', () => {

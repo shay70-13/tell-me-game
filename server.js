@@ -10,6 +10,14 @@ const {
   initiateExternalCheckout,
   checkTransactionStatus
 } = require('./payments/singpay');
+const {
+  getDirectMomoConfig,
+  verifyAdminPin,
+  generateVipCode,
+  verifyAndNormalizeVipCode,
+  markVipCodeRedeemed,
+  pruneRedeemedVipCodes
+} = require('./payments/vip-codes');
 
 const app = express();
 app.disable('x-powered-by');
@@ -132,16 +140,104 @@ app.get('/health', (_req, res) => {
 });
 
 // =========================================================================
-// MONÉTISATION SINGPAY GABON (Moov Money 62, Airtel Money 74, /ext — XAF)
+// MONÉTISATION MOOV MONEY DIRECT + CODES VIP (ET SINGPAY CONSERVÉ EN SECOURS)
 // =========================================================================
 app.get('/api/shop/catalog', (_req, res) => {
-  const cfg = getSingPayConfig();
+  const momoCfg = getDirectMomoConfig();
   res.json({
-    provider: 'singpay',
+    provider: 'moov_direct',
     currency: 'FCFA (XAF)',
-    configured: cfg.configured,
+    configured: true,
+    momo: {
+      number: momoCfg.number,
+      rawNumber: momoCfg.rawNumber,
+      name: momoCfg.name,
+      whatsapp: momoCfg.whatsapp
+    },
     coinBundles: COIN_BUNDLES,
     premiumPacks: Object.values(PACKS).filter((p) => p.isPremium)
+  });
+});
+
+app.get('/vip-admin', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.sendFile(path.join(staticRoot, 'vip-admin.html'));
+});
+
+app.post('/api/vip/redeem', (req, res) => {
+  if (!checkRateLimit(httpRateBuckets, `vip_redeem:${req.ip}`, 8, 60000)) {
+    logSecurityAlert('warn', 'HTTP_VIP_REDEEM_RATE_LIMIT', { ip: req.ip });
+    return res.status(429).json({ error: 'Trop de tentatives. Patiente 1 minute.' });
+  }
+
+  const { code, socketId, roomCode } = req.body || {};
+  const check = verifyAndNormalizeVipCode(code);
+  if (!check.valid) {
+    logSecurityAlert('warn', 'VIP_CODE_INVALID', { ip: req.ip, reason: check.error });
+    return res.status(400).json({ error: check.error || 'Code VIP invalide.' });
+  }
+
+  const item = getShopItemById(check.itemId);
+  if (!item) {
+    return res.status(400).json({ error: 'Article VIP introuvable.' });
+  }
+
+  markVipCodeRedeemed(check.normalized);
+
+  const activeRoomCode = sanitizeText(roomCode, 8).toUpperCase();
+  if (activeRoomCode && rooms.has(activeRoomCode)) {
+    const room = rooms.get(activeRoomCode);
+    if (item.type === 'coins' && socketId) {
+      const p = room.players.find((pl) => pl.id === socketId);
+      if (p) {
+        p.coins += item.coins;
+        addSystemChat(room, `🪙 ${p.name} a activé +${item.coins} pièces via Moov Money !`);
+        broadcastRoom(room);
+      }
+    } else if (item.type === 'pack') {
+      room.packId = item.packId;
+      addSystemChat(room, `👑 Pack VIP "${item.title}" débloqué pour tout le salon !`);
+      broadcastRoom(room);
+    } else if (item.type === 'all_vip') {
+      room.packId = 'hot';
+      if (socketId) {
+        const p = room.players.find((pl) => pl.id === socketId);
+        if (p) p.coins += item.coins || 500;
+      }
+      addSystemChat(room, `👑 Pass VIP Intégral activé pour tout le salon !`);
+      broadcastRoom(room);
+    }
+  }
+
+  return res.json({ approved: true, item });
+});
+
+app.post('/api/vip/generate', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!checkRateLimit(httpRateBuckets, `vip_gen:${req.ip}`, 20, 300000)) {
+    logSecurityAlert('warn', 'HTTP_VIP_GEN_RATE_LIMIT', { ip: req.ip });
+    return res.status(429).json({ error: 'Trop de requêtes. Patiente quelques minutes.' });
+  }
+
+  const { pin, itemId, ttlHours } = req.body || {};
+  if (!verifyAdminPin(pin)) {
+    logSecurityAlert('warn', 'ADMIN_VIP_BAD_PIN', { ip: req.ip });
+    return res.status(401).json({ error: 'Code PIN administrateur incorrect.' });
+  }
+
+  const item = getShopItemById(itemId);
+  if (!item) {
+    return res.status(400).json({ error: 'Article invalide.' });
+  }
+
+  const safeTtl = Math.min(168, Math.max(1, Number(ttlHours) || 72));
+  const generated = generateVipCode(item.id, safeTtl);
+  return res.json({
+    ok: true,
+    code: generated.code,
+    item,
+    expiresAt: generated.expiresAt
   });
 });
 
@@ -1308,6 +1404,7 @@ setInterval(() => {
     if (fresh.length === 0) httpRateBuckets.delete(k);
     else httpRateBuckets.set(k, fresh);
   }
+  pruneRedeemedVipCodes();
 }, 10 * 60 * 1000).unref();
 
 process.on('uncaughtException', (err) => {

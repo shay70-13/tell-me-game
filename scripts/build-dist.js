@@ -41,7 +41,7 @@ async function run() {
     }
   };
 
-  for (const jsFile of ['assets.js', 'app.js', 'sw.js']) {
+  for (const jsFile of ['assets.js', 'app.js', 'vip-admin.js', 'sw.js']) {
     const srcPath = path.join(pubDir, jsFile);
     const code = fs.readFileSync(srcPath, 'utf8');
     const result = await minify(code, terserOpts);
@@ -60,10 +60,12 @@ async function run() {
   fs.writeFileSync(path.join(distDir, 'style.css'), cssMin, 'utf8');
   console.log(`[build-dist] style.css: ${cssRaw.length} B -> ${cssMin.length} B`);
 
-  const htmlRaw = fs.readFileSync(path.join(pubDir, 'index.html'), 'utf8');
-  const htmlMin = minifyHtml(htmlRaw);
-  fs.writeFileSync(path.join(distDir, 'index.html'), htmlMin, 'utf8');
-  console.log(`[build-dist] index.html: ${htmlRaw.length} B -> ${htmlMin.length} B`);
+  for (const htmlFile of ['index.html', 'vip-admin.html']) {
+    const htmlRaw = fs.readFileSync(path.join(pubDir, htmlFile), 'utf8');
+    const htmlMin = minifyHtml(htmlRaw);
+    fs.writeFileSync(path.join(distDir, htmlFile), htmlMin, 'utf8');
+    console.log(`[build-dist] ${htmlFile}: ${htmlRaw.length} B -> ${htmlMin.length} B`);
+  }
 
   for (const asset of ['gabao-vision.jpg', 'icon.svg', 'manifest.json']) {
     const src = path.join(pubDir, asset);
