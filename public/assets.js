@@ -223,7 +223,7 @@
         paragraphs: [
           'Démasqué ? L’auteur prend un gage en direct !',
           'Bluff réussi ? Tu gagnes +200 pts et c’est ta cible qui prend le gage.',
-          'Plus tu bluffes, plus tu montes sur le podium.'
+          'Tu refuses un gage ? Personne n’arrête la partie : bois 1 shot 🥃 (ou un grand verre sans alcool) et on enchaîne !'
         ],
         art: `
           <svg viewBox="0 0 320 200" fill="none" xmlns="http://www.w3.org/2000/svg" class="onb-art-svg">

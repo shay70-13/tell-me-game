@@ -2016,6 +2016,7 @@ function renderGame(room, me, isHost) {
     $('dare-victim-name').textContent = v.dare.victimName;
     $('dare-reason').textContent = v.dare.reason;
     $('dare-text').textContent = v.dare.shieldBlocked ? `🛡️ ${v.dare.text}` : `👉 "${v.dare.text}"`;
+    $('dare-shot-rule')?.classList.toggle('hidden', Boolean(v.dare.shieldBlocked));
 
     const canReroll =
       !v.dare.shieldBlocked &&
