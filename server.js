@@ -541,6 +541,26 @@ function pickRandom(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
+function pickUniqueDare(room, darePool, excludeSet = new Set()) {
+  if (!Array.isArray(darePool) || darePool.length === 0) {
+    return 'Exécute un gage choisi par tout le groupe !';
+  }
+  if (!(room.usedDares instanceof Set)) {
+    room.usedDares = new Set();
+  }
+  let candidates = darePool.filter((d) => !room.usedDares.has(d) && !excludeSet.has(d));
+  if (candidates.length === 0) {
+    room.usedDares.clear();
+    candidates = darePool.filter((d) => !excludeSet.has(d));
+  }
+  if (candidates.length === 0) {
+    candidates = darePool;
+  }
+  const chosen = pickRandom(candidates);
+  room.usedDares.add(chosen);
+  return chosen;
+}
+
 function getPublicVoteSummary(room) {
   const counts = {};
   Object.values(room.publicVotes || {}).forEach((suspectId) => {
@@ -800,7 +820,7 @@ function resolveVoteVerdict(room) {
         victimName: author.name,
         victimAvatar: author.avatar,
         reason: `${author.name} s'est fait démasquer !`,
-        text: pickRandom(darePool)
+        text: pickUniqueDare(room, darePool)
       };
       addSystemChat(room, `🚨 ${author.name} a été démasqué(e) ! Gage en cours...`);
     }
@@ -828,7 +848,7 @@ function resolveVoteVerdict(room) {
         reason: target
           ? `${author.name} a bluffé tout le monde ! ${bluffVictim.name} prend le gage.`
           : `${author.name} a bluffé le groupe sur sa Confession ! ${bluffVictim.name} s'est trompé(e) et prend le gage.`,
-        text: pickRandom(darePool)
+        text: pickUniqueDare(room, darePool)
       };
       addSystemChat(room, `🎭 Bluff parfait de ${author.name} (+200 pts) ! ${bluffVictim.name} prend le gage.`);
     }
@@ -920,11 +940,13 @@ function resolveRouletteChoice(room, target, choice) {
     addSystemChat(room, `🔥 ${target.name} assume la Roulette Russe (+150 pts) !`);
   } else {
     target.score += 50;
+    const d1 = pickUniqueDare(room, darePool);
+    const d2 = pickUniqueDare(room, darePool, new Set([d1]));
     room.minigameResult = {
       winnerName: target.name,
       winnerAvatar: target.avatar,
       votes: 'Double Gage',
-      bonusDare: `Double Gage pour ${target.name} : 1) "${pickRandom(darePool)}" ET 2) "${pickRandom(darePool)}"`
+      bonusDare: `Double Gage pour ${target.name} : 1) "${d1}" ET 2) "${d2}"`
     };
     addSystemChat(room, `😈 ${target.name} préfère le Double Gage !`);
   }
@@ -948,11 +970,12 @@ function castMinigameVote(room, player, targetId) {
       winner.coins += 30;
     }
     const pack = PACKS[room.packId] || PACKS.soft;
+    const darePool = room.packId === 'custom' && room.customDares.length ? room.customDares : pack.dares;
     room.minigameResult = {
       winnerName: winner ? winner.name : 'Personne',
       winnerAvatar: winner ? winner.avatar : '🎉',
       votes: sorted[0][1],
-      bonusDare: pickRandom(pack.dares)
+      bonusDare: pickUniqueDare(room, darePool)
     };
     addSystemChat(room, `🏆 ${room.minigameResult.winnerName} remporte le Speed Vote (+120 pts) !`);
     broadcastRoom(room);
@@ -1047,6 +1070,7 @@ io.on('connection', (socket) => {
       players: [player],
       spectators: [],
       customDares: [],
+      usedDares: new Set(),
       submissions: [],
       revealIndex: 0,
       currentReveal: null,
@@ -1317,8 +1341,7 @@ io.on('connection', (socket) => {
 
     const pack = PACKS[room.packId] || PACKS.soft;
     const darePool = room.packId === 'custom' && room.customDares.length ? room.customDares : pack.dares;
-    const alternatives = darePool.filter((d) => d !== room.verdict.dare.text);
-    const nextDare = pickRandom(alternatives.length ? alternatives : darePool);
+    const nextDare = pickUniqueDare(room, darePool, new Set([room.verdict.dare.text]));
 
     victim.coins -= 30;
     room.verdict.dare.text = nextDare;
