@@ -41,7 +41,30 @@ async function run() {
     }
   };
 
-  for (const jsFile of ['assets.js', 'app.js', 'vip-admin.js', 'sw.js']) {
+  // Generate bundled offline packs data directly from data/packs.js (single source of truth)
+  const { PACKS, COIN_BUNDLES, BOT_PROFILES, BOT_MESSAGES, BOT_AVEUX } = require(
+    path.join(root, 'data', 'packs.js')
+  );
+  const offlineDataPayload = `window.TellMeOfflineData=${JSON.stringify({
+    PACKS,
+    COIN_BUNDLES,
+    BOT_PROFILES,
+    BOT_MESSAGES,
+    BOT_AVEUX
+  })};`;
+  fs.writeFileSync(path.join(pubDir, 'offline-packs.js'), offlineDataPayload, 'utf8');
+  fs.writeFileSync(path.join(distDir, 'offline-packs.js'), offlineDataPayload, 'utf8');
+  console.log(`[build-dist] offline-packs.js: ${offlineDataPayload.length} B`);
+
+  // Bundle socket.io client locally so Capacitor APK never fails offline
+  const sioSrc = path.join(root, 'node_modules', 'socket.io', 'client-dist', 'socket.io.min.js');
+  if (fs.existsSync(sioSrc)) {
+    fs.copyFileSync(sioSrc, path.join(pubDir, 'socket.io.min.js'));
+    fs.copyFileSync(sioSrc, path.join(distDir, 'socket.io.min.js'));
+    console.log(`[build-dist] socket.io.min.js copied`);
+  }
+
+  for (const jsFile of ['assets.js', 'offline-engine.js', 'app.js', 'vip-admin.js', 'sw.js']) {
     const srcPath = path.join(pubDir, jsFile);
     const code = fs.readFileSync(srcPath, 'utf8');
     const result = await minify(code, terserOpts);

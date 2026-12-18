@@ -33,7 +33,11 @@ app.set('trust proxy', 1);
 
 const server = http.createServer(app);
 const io = new Server(server, {
-  maxHttpBufferSize: 9e5
+  maxHttpBufferSize: 1.5e6,
+  cors: {
+    origin: true,
+    methods: ['GET', 'POST']
+  }
 });
 
 const redeemedTransactions = new Map();
@@ -96,15 +100,35 @@ function checkRateLimit(bucketMap, key, limit, windowMs) {
 }
 
 // Security headers on all responses
-app.use((_req, res, next) => {
+const ALLOWED_CORS_ORIGINS = new Set([
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+  'https://tell-me-game.onrender.com'
+]);
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (
+    origin &&
+    (ALLOWED_CORS_ORIGINS.has(origin) || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin))
+  ) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Pin, X-Momo-Secret');
+    res.setHeader('Vary', 'Origin');
+  }
+  if (req.method === 'OPTIONS' && (req.path.startsWith('/api/') || req.path === '/health')) {
+    return res.sendStatus(204);
+  }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
+  res.setHeader('Permissions-Policy', 'microphone=(self), camera=(self), geolocation=()');
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' ws: wss: https://tell-me-game.onrender.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
   );
   next();
 });
@@ -143,9 +167,103 @@ app.get('/health', (_req, res) => {
   res.status(200).json({
     status: 'ok',
     game: 'tell-me',
+    version: '2.0',
     activeRooms: rooms.size,
     uptimeSec: Math.round(process.uptime())
   });
+});
+
+// =========================================================================
+// MUR ANONYME « JEUDI CONFESSION 241 » (Rétention 7j/7)
+// =========================================================================
+const CONFESSIONS_FILE = path.join(__dirname, 'data', 'confessions-wall.json');
+const CONFESSION_CITIES = ['Libreville', 'Port-Gentil', 'Franceville', 'Akanda', 'Oyem', 'Diaspora'];
+const CONFESSION_TAGS = ['🔥 Crush', '🤫 Secret', '😈 Soirée', '💸 Dossier'];
+const CONFESSION_REACTIONS = ['🔥', '💀', '🧢', '😱'];
+
+let confessionsWall = [];
+try {
+  if (fs.existsSync(CONFESSIONS_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(CONFESSIONS_FILE, 'utf8'));
+    if (Array.isArray(parsed)) confessionsWall = parsed;
+  }
+} catch (_) {
+  confessionsWall = [];
+}
+
+function persistConfessionsWall() {
+  try {
+    fs.writeFile(CONFESSIONS_FILE, JSON.stringify(confessionsWall.slice(0, 80), null, 2), () => {});
+  } catch (_) {}
+}
+
+app.get('/api/confessions', (req, res) => {
+  const city = typeof req.query.city === 'string' ? req.query.city.trim() : '';
+  const list =
+    city && CONFESSION_CITIES.includes(city)
+      ? confessionsWall.filter((c) => c.city === city)
+      : confessionsWall;
+  res.json({ confessions: list.slice(0, 60) });
+});
+
+app.post('/api/confessions', (req, res) => {
+  const ip = req.ip || 'unknown';
+  if (!checkRateLimit(httpRateBuckets, `conf:${ip}`, 3, 60000)) {
+    return res.status(429).json({ error: 'Patiente 1 minute avant de publier une autre confession.' });
+  }
+  const text = sanitizeText(req.body?.text, 280);
+  if (text.length < 10) {
+    return res.status(400).json({ error: 'Écris une vraie confession (au moins 10 caractères).' });
+  }
+  const city = CONFESSION_CITIES.includes(req.body?.city) ? req.body.city : 'Libreville';
+  const tag = CONFESSION_TAGS.includes(req.body?.tag) ? req.body.tag : '🤫 Secret';
+  const entry = {
+    id: `conf-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+    city,
+    tag,
+    text,
+    reactions: { '🔥': 0, '💀': 0, '🧢': 0, '😱': 0 },
+    comments: [],
+    createdAt: Date.now()
+  };
+  confessionsWall.unshift(entry);
+  if (confessionsWall.length > 80) confessionsWall = confessionsWall.slice(0, 80);
+  persistConfessionsWall();
+  res.status(201).json({ confession: entry });
+});
+
+app.post('/api/confessions/:id/react', (req, res) => {
+  const ip = req.ip || 'unknown';
+  if (!checkRateLimit(httpRateBuckets, `creact:${ip}`, 30, 30000)) {
+    return res.status(429).json({ error: 'Trop de réactions d’un coup.' });
+  }
+  const entry = confessionsWall.find((c) => c.id === req.params.id);
+  if (!entry) return res.status(404).json({ error: 'Confession introuvable.' });
+  const emoji = req.body?.emoji;
+  if (!CONFESSION_REACTIONS.includes(emoji)) {
+    return res.status(400).json({ error: 'Réaction invalide.' });
+  }
+  entry.reactions = entry.reactions || { '🔥': 0, '💀': 0, '🧢': 0, '😱': 0 };
+  entry.reactions[emoji] = (entry.reactions[emoji] || 0) + 1;
+  persistConfessionsWall();
+  res.json({ confession: entry });
+});
+
+app.post('/api/confessions/:id/comment', (req, res) => {
+  const ip = req.ip || 'unknown';
+  if (!checkRateLimit(httpRateBuckets, `ccmt:${ip}`, 8, 60000)) {
+    return res.status(429).json({ error: 'Ralentis un peu sur les commentaires.' });
+  }
+  const entry = confessionsWall.find((c) => c.id === req.params.id);
+  if (!entry) return res.status(404).json({ error: 'Confession introuvable.' });
+  const text = sanitizeText(req.body?.text, 160);
+  if (text.length < 2) return res.status(400).json({ error: 'Commentaire trop court.' });
+  const pseudo = sanitizeText(req.body?.pseudo, 20) || 'Anonyme 241';
+  entry.comments = Array.isArray(entry.comments) ? entry.comments : [];
+  entry.comments.push({ pseudo, text, ts: Date.now() });
+  if (entry.comments.length > 30) entry.comments = entry.comments.slice(-30);
+  persistConfessionsWall();
+  res.json({ confession: entry });
 });
 
 // =========================================================================
@@ -607,6 +725,8 @@ function getRoomStateForClients(room) {
           targetId: room.currentReveal.targetId,
           category: room.currentReveal.category,
           text: room.currentReveal.text,
+          audio: room.currentReveal.audio || null,
+          voiceEffect: room.currentReveal.voiceEffect || null,
           hintLetter: room.currentReveal.hintRevealed ? room.currentReveal.authorName[0].toUpperCase() : null,
           revealIndex: room.revealIndex,
           totalReveals: room.submissions.length
@@ -656,11 +776,17 @@ function scheduleBotSubmissions(room) {
   });
 }
 
-function submitMessageForPlayer(room, player, targetId, category, text) {
+function submitMessageForPlayer(room, player, targetId, category, text, audioDataUrl = null, voiceEffect = null) {
   if (room.phase !== 'writing') return;
   if (room.submissions.some((s) => s.authorId === player.id)) return;
 
-  const cleanText = sanitizeText(text, 220);
+  const isValidAudio =
+    typeof audioDataUrl === 'string' &&
+    audioDataUrl.length <= 650000 &&
+    /^data:audio\/[a-z0-9.+-]+(?:;[a-z0-9=.-]+)*;base64,[a-z0-9+/=]+$/i.test(audioDataUrl);
+  const safeEffect = ['dark', 'robot', 'chipmunk', 'raw'].includes(voiceEffect) ? voiceEffect : 'dark';
+
+  const cleanText = sanitizeText(text, 220) || (isValidAudio ? '🎙️ Confession vocale anonyme' : '');
   if (cleanText.length < 1) return;
 
   const isSelfConfession = category === 'aveu';
@@ -678,6 +804,8 @@ function submitMessageForPlayer(room, player, targetId, category, text) {
     targetId: target ? target.id : null,
     category: category || 'confession',
     text: cleanText,
+    audio: isValidAudio ? audioDataUrl : null,
+    voiceEffect: isValidAudio ? safeEffect : null,
     hintRevealed: false
   });
 
@@ -1249,15 +1377,89 @@ io.on('connection', (socket) => {
     startWritingPhase(room);
   });
 
-  socket.on('submit_message', ({ targetId, category, text, playerId }) => {
+  socket.on('submit_message', ({ targetId, category, text, playerId, audioDataUrl, voiceEffect }) => {
     const room = rooms.get(socket.data.roomCode);
+    const hasAudio = typeof audioDataUrl === 'string' && audioDataUrl.length > 0;
     const cleanText = sanitizeText(text, 220);
-    if (!room || cleanText.length < 1) return;
+    if (!room || (!hasAudio && cleanText.length < 1)) return;
     const actingId = room.hostId === socket.id && playerId ? playerId : socket.id;
     const player = room.players.find((p) => p.id === actingId);
     if (!player) return;
     if (actingId !== socket.id && !player.isLocal) return;
-    submitMessageForPlayer(room, player, targetId, category, cleanText);
+    submitMessageForPlayer(room, player, targetId, category, cleanText, audioDataUrl, voiceEffect);
+  });
+
+  socket.on('submit_dare_proof', ({ imageDataUrl }) => {
+    const room = rooms.get(socket.data.roomCode);
+    if (!room || room.phase !== 'verdict' || !room.verdict?.dare || room.verdict.dare.shieldBlocked) return;
+    const victim = room.players.find((p) => p.id === room.verdict.dare.victimId);
+    if (!victim) return;
+    const canAct = victim.id === socket.id || (room.hostId === socket.id && victim.isLocal);
+    if (!canAct) return;
+    if (
+      typeof imageDataUrl !== 'string' ||
+      imageDataUrl.length > 300000 ||
+      !/^data:image\/(jpeg|jpg|png|webp);base64,[a-z0-9+/=]+$/i.test(imageDataUrl)
+    ) {
+      socket.emit('error_msg', 'Photo de preuve invalide ou trop lourde.');
+      return;
+    }
+    room.verdict.dare.proof = {
+      image: imageDataUrl,
+      ts: Date.now(),
+      votes: {},
+      resolved: null
+    };
+    room.lastProofImage = imageDataUrl;
+    addSystemChat(room, `📸 ${victim.name} a envoyé une preuve photo (10s) ! Votez !`);
+    broadcastRoom(room);
+  });
+
+  socket.on('vote_dare_proof', ({ approve }) => {
+    const room = rooms.get(socket.data.roomCode);
+    if (!room || room.phase !== 'verdict' || !room.verdict?.dare?.proof) return;
+    const proof = room.verdict.dare.proof;
+    if (proof.resolved) return;
+    const voter = room.players.find((p) => p.id === socket.id);
+    if (!voter) return;
+    proof.votes[socket.id] = Boolean(approve);
+
+    const voteVals = Object.values(proof.votes);
+    const yesCount = voteVals.filter(Boolean).length;
+    const noCount = voteVals.length - yesCount;
+    const humans = room.players.filter((p) => !p.isBot && !p.isLocal).length;
+    const needed = Math.max(1, Math.ceil(Math.max(1, humans - 1) / 2));
+    const victim = room.players.find((p) => p.id === room.verdict.dare.victimId);
+
+    if (room.hostId === socket.id && room.isLocalMode) {
+      proof.resolved = approve ? 'approved' : 'rejected';
+    } else if (yesCount >= needed) {
+      proof.resolved = 'approved';
+    } else if (noCount >= needed) {
+      proof.resolved = 'rejected';
+    }
+
+    if (proof.resolved === 'approved' && victim) {
+      victim.score += 40;
+      victim.coins += 20;
+      addSystemChat(room, `✅ Preuve validée ! ${victim.name} gagne +40 pts & +20 🪙 !`);
+    } else if (proof.resolved === 'rejected' && victim) {
+      addSystemChat(room, `🥃 Preuve refusée — ${victim.name} passe au Shot !`);
+    }
+    broadcastRoom(room);
+  });
+
+  socket.on('mark_dare_shot', () => {
+    const room = rooms.get(socket.data.roomCode);
+    if (!room || room.phase !== 'verdict' || !room.verdict?.dare || room.verdict.dare.shieldBlocked) return;
+    if (room.verdict.dare.shotTaken) return;
+    const victim = room.players.find((p) => p.id === room.verdict.dare.victimId);
+    if (!victim) return;
+    const canAct = victim.id === socket.id || (room.hostId === socket.id && victim.isLocal);
+    if (!canAct) return;
+    room.verdict.dare.shotTaken = true;
+    addSystemChat(room, `🥃 ${victim.name} a assumé son Shot ! La partie continue !`);
+    broadcastRoom(room);
   });
 
   socket.on('cast_vote', (payload) => {

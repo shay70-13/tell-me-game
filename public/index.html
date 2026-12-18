@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=16" />
+  <link rel="stylesheet" href="style.css?v=20" />
 </head>
 <body>
   <div class="bg-vip"></div>
@@ -28,6 +28,33 @@
   <canvas id="confetti-canvas" class="confetti-canvas"></canvas>
   <div id="reactions-layer" class="reactions-layer"></div>
   <div id="coins-layer" class="coins-layer"></div>
+
+  <!-- ANIMATED CINEMATIC SPLASH SCREEN (v2.0 Mobile) -->
+  <div id="splash-overlay" class="splash-overlay" aria-hidden="true">
+    <div class="splash-core">
+      <div id="splash-mascot" class="splash-mascot"></div>
+      <div class="splash-title">TELL ME</div>
+      <div class="splash-tag">v2.0 • GABAO VISION</div>
+      <div class="splash-loader"><span></span></div>
+    </div>
+  </div>
+
+  <!-- LIE DETECTOR FINGERPRINT MODAL (Haptic Party Feature) -->
+  <div id="lie-modal" class="modal-backdrop hidden">
+    <div class="modal-card center-text lie-card">
+      <div class="modal-top">
+        <span class="gold-pill">💓 DÉTECTEUR DE MENSONGE</span>
+        <button id="btn-close-lie" type="button" class="icon-btn-sm">✕</button>
+      </div>
+      <p class="muted" style="margin-top:6px;">Pose ton pouce sur le scanner pendant que tu réponds à voix haute.</p>
+      <button type="button" id="lie-scanner" class="lie-scanner" aria-label="Scanner d'empreinte">
+        <span class="lie-ring"></span>
+        <span class="lie-finger">👆</span>
+        <span id="lie-scanner-label" class="lie-scanner-label">MAINTIENS (2,5s)</span>
+      </button>
+      <div id="lie-result" class="lie-result hidden"></div>
+    </div>
+  </div>
 
   <!-- UNDERCOVER-STYLE SWIPEABLE ONBOARDING / RULES OVERLAY -->
   <div id="onboarding-overlay" class="onboarding-overlay hidden">
@@ -120,6 +147,7 @@
           <div class="momo-number-row">
             <span id="shop-momo-number" class="momo-number-pill">066 03 01 15</span>
             <button id="btn-copy-momo" type="button" class="btn-vip btn-ghost btn-xs">📋 Copier</button>
+            <button id="btn-ussd-momo" type="button" class="btn-vip btn-gold-sm btn-xs">📞 *555#</button>
           </div>
           <div class="mini-hint">Nom du compte : <strong id="shop-momo-name">GABAO VISION (Hadley)</strong></div>
         </div>
@@ -255,6 +283,127 @@
       </footer>
     </section>
 
+    <!-- 1B. ÉCRAN BOMBE CASH (Mode Express sans clavier, 100% Hors-Ligne) -->
+    <section id="screen-bombe" class="screen">
+      <div class="glass-card bombe-card center-text">
+        <span class="gold-pill">💣 MODE EXPRESS • SANS CLAVIER</span>
+        <h2 style="margin-top:10px;">Bombe Cash</h2>
+        <p class="muted">Réponds en 5 secondes et passe le téléphone avant que ça EXPLOSE !</p>
+
+        <div class="bombe-intensity-row">
+          <button type="button" class="bombe-mode-btn active" data-bmode="soft">🎉 Potes</button>
+          <button type="button" class="bombe-mode-btn" data-bmode="hot">🔥 18+ VIP</button>
+        </div>
+
+        <div id="bombe-orb" class="bombe-orb">
+          <span class="bombe-emoji">💣</span>
+          <span id="bombe-state-label" class="bombe-state-label">PRÊT</span>
+        </div>
+
+        <div id="bombe-prompt-box" class="bombe-prompt-box">
+          <p id="bombe-prompt-text">Appuie sur « Lancer la Bombe » pour révéler le premier défi cash !</p>
+        </div>
+
+        <div id="bombe-explosion-box" class="chance-card hidden" style="text-align:left;">
+          <div class="chance-header">💥 BOOOOM ! GAGE IMMÉDIAT</div>
+          <p id="bombe-dare-text" class="dare-text"></p>
+          <div class="dare-shot-rule">🥃 Tu refuses ? Bois <strong>1 shot</strong> et relance la bombe !</div>
+        </div>
+
+        <div class="bombe-actions">
+          <button id="btn-bombe-start" type="button" class="btn-vip btn-gold-cta btn-lg">🔥 Lancer la Bombe</button>
+          <button id="btn-bombe-next" type="button" class="btn-vip btn-violet btn-lg hidden">➡️ PASSER ! (Question suiv.)</button>
+          <button id="btn-bombe-shot" type="button" class="btn-vip btn-danger btn-sm hidden">🥃 J'ai pris 1 Shot</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1C. ÉCRAN JEUDI CONFESSION 241 (Mur Anonyme Communautaire) -->
+    <section id="screen-confessions" class="screen">
+      <div class="glass-card conf-header-card">
+        <div class="card-header" style="margin-bottom:8px;">
+          <div>
+            <span class="gold-pill">🕯️ JEUDI CONFESSION 241</span>
+            <h2 style="margin-top:8px;">Le Mur Anonyme</h2>
+            <p class="mini-hint">Balance un vrai dossier. Libreville, POG, FCV &amp; Diaspora.</p>
+          </div>
+          <button id="btn-refresh-confessions" type="button" class="icon-btn-sm" title="Actualiser">🔄</button>
+        </div>
+
+        <div class="conf-city-filter" id="conf-city-filter">
+          <button type="button" class="city-pill active" data-city="">🇬🇦 Tout</button>
+          <button type="button" class="city-pill" data-city="Libreville">LBV</button>
+          <button type="button" class="city-pill" data-city="Port-Gentil">POG</button>
+          <button type="button" class="city-pill" data-city="Franceville">FCV</button>
+          <button type="button" class="city-pill" data-city="Akanda">Akanda</button>
+          <button type="button" class="city-pill" data-city="Diaspora">Diaspora</button>
+        </div>
+      </div>
+
+      <div class="glass-card conf-compose-card">
+        <div class="conf-compose-row">
+          <select id="conf-city-select" class="conf-select" aria-label="Ville">
+            <option value="Libreville">Libreville</option>
+            <option value="Port-Gentil">Port-Gentil</option>
+            <option value="Franceville">Franceville</option>
+            <option value="Akanda">Akanda</option>
+            <option value="Oyem">Oyem</option>
+            <option value="Diaspora">Diaspora</option>
+          </select>
+          <select id="conf-tag-select" class="conf-select" aria-label="Catégorie">
+            <option value="🤫 Secret">🤫 Secret</option>
+            <option value="🔥 Crush">🔥 Crush</option>
+            <option value="😈 Soirée">😈 Soirée</option>
+            <option value="💸 Dossier">💸 Dossier</option>
+          </select>
+        </div>
+        <textarea id="conf-input-text" rows="2" maxlength="280" placeholder="Confesse-toi en total anonymat... personne ne saura qui tu es."></textarea>
+        <button id="btn-post-confession" type="button" class="btn-vip btn-gold-cta btn-sm" style="width:100%;margin-top:8px;">🕯️ Publier en anonyme</button>
+      </div>
+
+      <div id="confessions-feed" class="confessions-feed"></div>
+    </section>
+
+    <!-- 1D. ÉCRAN PROFIL, BADGES & STATUT VIP -->
+    <section id="screen-profile" class="screen">
+      <div class="glass-card profile-hero-card">
+        <div class="profile-top">
+          <div id="profile-avatar" class="profile-avatar"></div>
+          <div class="profile-meta">
+            <div class="profile-name-row">
+              <strong id="profile-name-display">Joueur 241</strong>
+              <span id="profile-rank-pill" class="gold-pill">DÉBUTANT</span>
+            </div>
+            <div class="profile-xp-label">
+              <span id="profile-xp-text">0 XP</span>
+              <span id="profile-vip-badge" class="mini-hint">Standard</span>
+            </div>
+            <div class="profile-xp-bar"><div id="profile-xp-fill" class="profile-xp-fill"></div></div>
+          </div>
+        </div>
+
+        <div class="profile-stats-grid">
+          <div class="pstat-tile"><strong id="pstat-games">0</strong><span>Parties</span></div>
+          <div class="pstat-tile"><strong id="pstat-bluffs">0</strong><span>Bluffs</span></div>
+          <div class="pstat-tile"><strong id="pstat-proofs">0</strong><span>Preuves</span></div>
+          <div class="pstat-tile"><strong id="pstat-shots">0</strong><span>Shots 🥃</span></div>
+        </div>
+      </div>
+
+      <div class="glass-card">
+        <h3 style="margin-bottom:10px;">🏅 Mes Badges &amp; Trophées</h3>
+        <div id="profile-badges-grid" class="profile-badges-grid"></div>
+      </div>
+
+      <div class="glass-card">
+        <div class="card-header" style="margin-bottom:8px;">
+          <h3>👑 Mes Packs VIP</h3>
+          <button id="btn-profile-boutique" type="button" class="btn-vip btn-gold-cta btn-xs">🛒 Boutique</button>
+        </div>
+        <div id="profile-packs-summary" class="profile-packs-summary"></div>
+      </div>
+    </section>
+
     <!-- 2. ÉCRAN SALON / LOBBY -->
     <section id="screen-lobby" class="screen">
       <div class="lobby-grid">
@@ -359,10 +508,30 @@
 
               <div class="prompt-row">
                 <label class="field-label">3. Ton message anonyme</label>
+                <div class="input-mode-tabs">
+                  <button type="button" id="btn-wmode-text" class="wmode-btn active">✍️ Texte</button>
+                  <button type="button" id="btn-wmode-voice" class="wmode-btn">🎙️ Vocal</button>
+                </div>
                 <button type="button" id="btn-inspire" class="btn-vip btn-ghost btn-xs">💡 Idée</button>
               </div>
-              <div class="confessional-box">
+              <div id="writing-text-panel" class="confessional-box">
                 <textarea id="input-message" rows="3" maxlength="220" placeholder="Écris ce que tu n'as jamais osé dire..."></textarea>
+              </div>
+
+              <!-- VOICE CHANGER PANEL (Feature #1) -->
+              <div id="writing-voice-panel" class="voice-changer-panel hidden">
+                <p class="mini-hint" style="margin-bottom:8px;">Ta voix est déformée 100% sur ton téléphone avant d'être envoyée !</p>
+                <div class="vc-effects-row">
+                  <button type="button" class="vc-effect-btn active" data-veffect="dark">😈 Dark</button>
+                  <button type="button" class="vc-effect-btn" data-veffect="robot">🤖 Robot</button>
+                  <button type="button" class="vc-effect-btn" data-veffect="chipmunk">🐿️ Chipmunk</button>
+                </div>
+                <button type="button" id="btn-vc-record" class="btn-vip btn-violet btn-lg">🎙️ Enregistrer mon secret (10s max)</button>
+                <div id="vc-status" class="mini-hint" style="text-align:center;margin-top:6px;">Aucun vocal enregistré</div>
+                <div id="vc-preview-wrap" class="vc-preview-wrap hidden">
+                  <audio id="vc-preview-audio" controls class="voice-player"></audio>
+                  <button type="button" id="btn-vc-clear" class="icon-btn-sm" title="Supprimer">🗑️</button>
+                </div>
               </div>
 
               <button id="btn-submit-message" class="btn-vip btn-gold-cta btn-lg">🔒 Sceller et envoyer</button>
@@ -397,6 +566,10 @@
                   </div>
                   <div class="collectible-body">
                     <p id="reveal-text" class="secret-quote">"..."</p>
+                    <div id="reveal-audio-wrap" class="reveal-audio-wrap hidden">
+                      <span id="reveal-voice-badge" class="vc-badge">🎙️ VOIX MODIFIÉE</span>
+                      <audio id="reveal-audio-player" controls preload="metadata" class="voice-player"></audio>
+                    </div>
                     <div id="reveal-hint-box" class="hint-box hidden"></div>
                     <div id="public-vote-box" class="public-vote-box hidden"></div>
                   </div>
@@ -452,6 +625,29 @@
               </div>
               <p id="dare-text" class="dare-text"></p>
               <div id="dare-shot-rule" class="dare-shot-rule">🥃 Tu refuses ce gage ? Bois <strong>1 shot</strong> (ou un grand verre sans alcool) et la partie continue !</div>
+
+              <!-- FEATURE #3: PREUVE PHOTO ÉPHÉMÈRE 10s + SHOT + DÉTECTEUR -->
+              <div id="dare-action-row" class="dare-action-row">
+                <input id="input-dare-proof" type="file" accept="image/*" capture="user" class="hidden" />
+                <button id="btn-proof-upload" type="button" class="btn-vip btn-violet btn-xs">📸 Prouver</button>
+                <button id="btn-dare-shot" type="button" class="btn-vip btn-danger btn-xs">🥃 1 Shot</button>
+                <button id="btn-open-lie" type="button" class="btn-vip btn-ghost btn-xs">💓 Détecteur</button>
+              </div>
+              <div id="dare-proof-wrap" class="dare-proof-wrap hidden">
+                <div class="proof-top">
+                  <span class="vc-badge">📸 PREUVE PHOTO</span>
+                  <span id="proof-timer-pill" class="proof-timer-pill">10s</span>
+                </div>
+                <div class="proof-stage" id="proof-stage">
+                  <img id="proof-img" alt="Preuve du gage" class="proof-img is-blurred" />
+                  <button id="btn-reveal-proof" type="button" class="btn-vip btn-gold-cta btn-sm proof-reveal-btn">👁️ Révéler (10s)</button>
+                </div>
+                <div id="proof-vote-row" class="proof-vote-row">
+                  <button id="btn-proof-approve" type="button" class="btn-vip btn-gold-sm btn-xs">✅ Validé (+40 pts)</button>
+                  <button id="btn-proof-reject" type="button" class="btn-vip btn-danger btn-xs">❌ Mitard → Shot</button>
+                </div>
+                <div id="proof-status-text" class="mini-hint" style="text-align:center;margin-top:6px;"></div>
+              </div>
             </div>
 
             <div id="points-list" class="points-list"></div>
@@ -559,10 +755,20 @@
         <button type="button" id="btn-open-chat" class="thumb-btn">💬 Chat <span id="chat-dot" class="chat-dot hidden"></span></button>
       </nav>
     </section>
+
+    <!-- 4-TAB HOME BOTTOM NAVIGATION BAR (Mobile v2.0) -->
+    <nav class="home-bottom-nav" id="home-bottom-nav" aria-label="Navigation principale">
+      <button type="button" class="hnav-btn active" data-target="screen-home"><span>🏠</span><small>Jouer</small></button>
+      <button type="button" class="hnav-btn" data-target="screen-bombe"><span>💣</span><small>Bombe</small></button>
+      <button type="button" class="hnav-btn" data-target="screen-confessions"><span>🕯️</span><small>241</small></button>
+      <button type="button" class="hnav-btn" data-target="screen-profile"><span>👤</span><small>Profil</small></button>
+    </nav>
   </div>
 
-  <script src="/socket.io/socket.io.js"></script>
-  <script src="assets.js?v=16"></script>
-  <script src="app.js?v=16"></script>
+  <script src="socket.io.min.js"></script>
+  <script src="offline-packs.js?v=20"></script>
+  <script src="offline-engine.js?v=20"></script>
+  <script src="assets.js?v=20"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>

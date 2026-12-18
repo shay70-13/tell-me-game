@@ -1,7 +1,34 @@
 (() => {
   'use strict';
 
-const socket = io({
+// =========================================================================
+// HYBRID NATIVE / OFFLINE RUNTIME (v2.0 Mobile Edition)
+// =========================================================================
+const IS_NATIVE_CAPACITOR = Boolean(
+  window.Capacitor ||
+    window.TellMeNative ||
+    window.location.protocol === 'capacitor:' ||
+    (window.location.hostname === 'localhost' && window.location.port === '')
+);
+const API_BASE = IS_NATIVE_CAPACITOR ? 'https://tell-me-game.onrender.com' : '';
+
+function apiUrl(path) {
+  if (!path) return API_BASE;
+  return /^https?:\/\//i.test(path) ? path : API_BASE + path;
+}
+
+function haptic(pattern) {
+  try {
+    const arr = Array.isArray(pattern) ? pattern : [Number(pattern) || 25];
+    if (window.TellMeNative && typeof window.TellMeNative.vibrate === 'function') {
+      window.TellMeNative.vibrate(JSON.stringify(arr));
+      return;
+    }
+    if (navigator.vibrate) navigator.vibrate(arr);
+  } catch (_) {}
+}
+
+const socket = io(API_BASE || undefined, {
   reconnection: true,
   reconnectionAttempts: Infinity,
   reconnectionDelay: 1000,
@@ -9,6 +36,22 @@ const socket = io({
   timeout: 20000
 });
 const { AVATAR_ROSTER, getMascotSVG, getAvatarSVG, getPackArtworkSVG, getOnboardingSlides } = window.TellMeAssets;
+
+let activeTransport = 'online'; // 'offline' for 1-Téléphone, 'online' for multiplayer
+let onlineConnectPending = false;
+let offlineEngine = null;
+
+function myId() {
+  return activeTransport === 'offline' ? window.TellMeOfflineEngine.LOCAL_HOST_ID : socket.id;
+}
+
+function gameEmit(event, payload) {
+  if (activeTransport === 'offline' && offlineEngine) {
+    offlineEngine.emit(event, payload);
+    return;
+  }
+  socket.emit(event, payload);
+}
 
 let myAvatar = AVATAR_ROSTER[0].id;
 let localNewAvatar = AVATAR_ROSTER[1].id;
@@ -58,11 +101,25 @@ function isSafeAudioDataUrl(url) {
   return typeof url === 'string' && /^data:audio\/[a-z0-9.+-]+(?:;[a-z0-9=.-]+)*;base64,[a-z0-9+/=]+$/i.test(url);
 }
 
-// Inject Mascot SVGs
+// Inject Mascot SVGs & Splash Dismiss
 $('topbar-mascot').innerHTML = getMascotSVG(36);
 $('hero-mascot').innerHTML = getMascotSVG(86);
 $('tutorial-mascot').innerHTML = getMascotSVG(52);
 $('loader-mascot').innerHTML = getMascotSVG(74);
+if ($('splash-mascot')) $('splash-mascot').innerHTML = getMascotSVG(92);
+setTimeout(() => {
+  $('splash-overlay')?.classList.add('is-done');
+}, 950);
+
+// Initialize Offline 1-Téléphone Engine (100% Zero Data)
+if (window.TellMeOfflineEngine) {
+  offlineEngine = window.TellMeOfflineEngine.createEngine({
+    room_state: (room) => handleRoomState(room),
+    live_reaction: ({ emoji }) => spawnFloatingEmoji(emoji),
+    error_msg: (msg) => showAlert(msg, 'error', { title: 'Action impossible' })
+  });
+  packsList = offlineEngine.getPackList();
+}
 
 // Render 8 Diverse African Youth Avatars on Home
 function renderAvatarPicker() {
@@ -301,8 +358,11 @@ $('btn-leave-cancel').addEventListener('click', () => {
 
 $('btn-leave-confirm').addEventListener('click', () => {
   playSfx('pop');
+  haptic(20);
   $('leave-modal').classList.add('hidden');
-  socket.emit('leave_room');
+  gameEmit('leave_room');
+  activeTransport = 'online';
+  onlineConnectPending = false;
   currentRoom = null;
   lastPhase = null;
   lastRevealId = null;
@@ -418,6 +478,15 @@ function setNetworkBanner(message, variant = 'is-waking') {
 function showScreen(screenId) {
   document.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
   $(screenId).classList.add('active');
+  const hubScreens = ['screen-home', 'screen-bombe', 'screen-confessions', 'screen-profile'];
+  const showHomeNav = hubScreens.includes(screenId);
+  $('home-bottom-nav')?.classList.toggle('hidden', !showHomeNav);
+  document.body.classList.toggle('has-home-nav', showHomeNav);
+  document.querySelectorAll('.hnav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.target === screenId);
+  });
+  if (screenId === 'screen-profile') renderProfileScreen();
+  if (screenId === 'screen-confessions') loadConfessionsWall(currentConfCity);
 }
 
 // Flying Coins Animation to Wallet
@@ -479,33 +548,66 @@ otpInputs.forEach((box, idx) => {
   });
 });
 
-// Auto-fill from URL (?room=CODE)
-const urlParams = new URLSearchParams(window.location.search);
-const prefillCode = (urlParams.get('room') || '').toUpperCase().slice(0, 4);
-if (prefillCode) {
+// Auto-fill from URL (?room=CODE) or Native Android Deep Link
+function applyDeepLinkRoomCode(rawCode) {
+  const code = String(rawCode || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4);
+  if (!code) return;
+  showScreen('screen-home');
   setHomeMode('online');
   closeOnboarding();
-  prefillCode.split('').forEach((ch, i) => {
+  code.split('').forEach((ch, i) => {
     if (otpInputs[i]) otpInputs[i].value = ch;
   });
   syncOtpValue();
+  showToast(`Salon ${code} détecté ! Appuie sur Rejoindre.`);
 }
+window.onTellMeDeepLink = applyDeepLinkRoomCode;
 
-// Home Actions
+const urlParams = new URLSearchParams(window.location.search);
+const prefillCode = (urlParams.get('room') || '').toUpperCase().slice(0, 4);
+if (prefillCode) applyDeepLinkRoomCode(prefillCode);
+try {
+  if (window.TellMeNative && typeof window.TellMeNative.getInitialRoomCode === 'function') {
+    const nativeCode = window.TellMeNative.getInitialRoomCode();
+    if (nativeCode) applyDeepLinkRoomCode(nativeCode);
+  }
+} catch (_) {}
+
+// Home Actions (1 Téléphone = 100% HORS-LIGNE!)
 $('btn-create-local').addEventListener('click', () => {
   const name = $('input-name').value.trim() || 'Joueur 1';
+  saveProfilePseudo(name);
   playSfx('pop');
+  haptic(25);
+  if (offlineEngine) {
+    activeTransport = 'offline';
+    onlineConnectPending = false;
+    $('loading-overlay').classList.add('hidden');
+    packsList = offlineEngine.getPackList();
+    offlineEngine.emit('create_room', { name, avatar: myAvatar, isLocalMode: true });
+    return;
+  }
+  activeTransport = 'online';
   socket.emit('create_room', { name, avatar: myAvatar, isLocalMode: true });
 });
 
 $('btn-create').addEventListener('click', () => {
   const name = $('input-name').value.trim() || 'Hôte';
+  saveProfilePseudo(name);
+  activeTransport = 'online';
+  onlineConnectPending = true;
   playSfx('pop');
+  haptic(25);
+  if (!socket.connected) {
+    startWakeCheck(true);
+    socket.connect();
+  }
   socket.emit('create_room', { name, avatar: myAvatar, isLocalMode: false });
 });
 
 $('btn-join').addEventListener('click', () => {
   const name = $('input-name').value.trim() || 'Joueur';
+  saveProfilePseudo(name);
   syncOtpValue();
   const code = $('input-code').value.trim().toUpperCase();
   const isSpectator = $('toggle-spectator').checked;
@@ -514,7 +616,14 @@ $('btn-join').addEventListener('click', () => {
     otpInputs[0].focus();
     return;
   }
+  activeTransport = 'online';
+  onlineConnectPending = true;
   playSfx('pop');
+  haptic(25);
+  if (!socket.connected) {
+    startWakeCheck(true);
+    socket.connect();
+  }
   socket.emit('join_room', { code, name, avatar: myAvatar, isSpectator });
 });
 
@@ -541,7 +650,7 @@ $('btn-ad-reward').addEventListener('click', () => {
       ring.style.strokeDashoffset = '289';
       countEl.textContent = '✓';
       statusEl.textContent = '+60 🪙 ajoutées à ton portefeuille !';
-      socket.emit('claim_ad_reward');
+      gameEmit('claim_ad_reward');
       setTimeout(() => {
         modal.classList.add('hidden');
         flyCoinsToWallet(7);
@@ -565,7 +674,7 @@ function persistUnlockedPacks() {
 
 async function loadShopCatalog() {
   try {
-    const res = await fetch('/api/shop/catalog');
+    const res = await fetch(apiUrl('/api/shop/catalog'));
     if (res.ok) {
       shopCatalog = await res.json();
     }
@@ -728,9 +837,22 @@ $('btn-copy-momo').addEventListener('click', () => {
   const momo = getMomoDetails();
   navigator.clipboard?.writeText(momo.rawNumber).catch(() => {});
   playSfx('pop');
+  haptic(20);
   showAlert(`Numéro ${momo.number} copié ! Fais ton dépôt Moov Money puis clique sur Vérifier.`, 'success', {
     title: '📋 Numéro copié'
   });
+});
+
+$('btn-ussd-momo')?.addEventListener('click', () => {
+  playSfx('pop');
+  haptic(25);
+  try {
+    if (window.TellMeNative && typeof window.TellMeNative.dialUssd === 'function') {
+      window.TellMeNative.dialUssd('*555#');
+      return;
+    }
+  } catch (_) {}
+  window.location.href = 'tel:*555%23';
 });
 
 function completeVerifiedPurchase(item) {
@@ -739,8 +861,8 @@ function completeVerifiedPurchase(item) {
     unlockedPacks.add(item.packId || item.id);
     persistUnlockedPacks();
     selectedPackId = item.packId || item.id;
-    if (currentRoom && currentRoom.hostId === socket.id) {
-      socket.emit('select_pack', selectedPackId);
+    if (currentRoom && currentRoom.hostId === myId()) {
+      gameEmit('select_pack', selectedPackId);
     }
     showAlert(`${item.title} débloqué 🔥`, 'success', { title: '🔓 Déblocage réussi !' });
   } else if (item.type === 'coins') {
@@ -750,8 +872,8 @@ function completeVerifiedPurchase(item) {
     (item.packIds || ['hot', 'clash']).forEach((pid) => unlockedPacks.add(pid));
     persistUnlockedPacks();
     selectedPackId = 'hot';
-    if (currentRoom && currentRoom.hostId === socket.id) {
-      socket.emit('select_pack', 'hot');
+    if (currentRoom && currentRoom.hostId === myId()) {
+      gameEmit('select_pack', 'hot');
     }
     showAlert('Tous les Packs VIP + 500 🪙 ont été débloqués !', 'success', { title: '👑 Pass VIP Intégral !' });
     flyCoinsToWallet(8);
@@ -765,7 +887,7 @@ function completeVerifiedPurchase(item) {
 }
 
 async function callClaimSms(itemId, phone) {
-  const res = await fetch('/api/payments/claim-sms', {
+  const res = await fetch(apiUrl('/api/payments/claim-sms'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -852,7 +974,7 @@ async function redeemVipCode(rawCode, triggerBtn, idleLabel) {
   }
 
   try {
-    const res = await fetch('/api/vip/redeem', {
+    const res = await fetch(apiUrl('/api/vip/redeem'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -902,18 +1024,35 @@ $('boutique-vip-code').addEventListener('keydown', (e) => {
   }
 });
 
-// Lobby Controls
+// Lobby Controls (Native Share Sheet on Android!)
 $('btn-copy-code').addEventListener('click', () => {
   if (!currentRoom) return;
-  const inviteUrl = `${window.location.origin}/?room=${currentRoom.code}`;
-  navigator.clipboard?.writeText(inviteUrl);
+  const inviteUrl = `https://tell-me-game.onrender.com/?room=${currentRoom.code}`;
+  navigator.clipboard?.writeText(inviteUrl).catch(() => {});
   playSfx('pop');
+  haptic(20);
+  try {
+    if (window.TellMeNative && typeof window.TellMeNative.shareText === 'function') {
+      window.TellMeNative.shareText(
+        `Rejoins ma partie TELL ME 🔥 Code salon : ${currentRoom.code}\n${inviteUrl}`
+      );
+      return;
+    }
+  } catch (_) {}
+  if (navigator.share) {
+    navigator.share({
+      title: 'TELL ME — Rejoins mon salon !',
+      text: `Rejoins ma partie TELL ME 🔥 Code salon : ${currentRoom.code}`,
+      url: inviteUrl
+    }).catch(() => {});
+    return;
+  }
   showToast(`Lien d'invitation copié ! (${currentRoom.code}) 🔗`);
 });
 
 $('btn-add-bots').addEventListener('click', () => {
   playSfx('pop');
-  socket.emit('add_bots');
+  gameEmit('add_bots');
 });
 
 function renderLocalMiniAvatars() {
@@ -944,7 +1083,7 @@ function handleAddLocalPlayer() {
     return;
   }
   playSfx('pop');
-  socket.emit('add_local_player', { name, avatar: localNewAvatar });
+  gameEmit('add_local_player', { name, avatar: localNewAvatar });
   input.value = '';
   const nextIdx = (AVATAR_ROSTER.findIndex((c) => c.id === localNewAvatar) + 1) % AVATAR_ROSTER.length;
   localNewAvatar = AVATAR_ROSTER[nextIdx].id;
@@ -962,32 +1101,35 @@ $('input-local-name').addEventListener('keydown', (e) => {
 
 $('btn-pass-ready').addEventListener('click', () => {
   if (!currentRoom) return;
-  const pending = currentRoom.players.filter((p) => (p.id === socket.id || p.isLocal) && !p.hasSubmitted);
+  const selfId = myId();
+  const pending = currentRoom.players.filter((p) => (p.id === selfId || p.isLocal) && !p.hasSubmitted);
   if (pending[0]) {
     passPhoneRevealedFor = pending[0].id;
     playSfx('pop');
-    const me = currentRoom.players.find((p) => p.id === socket.id);
-    renderGame(currentRoom, me, currentRoom.hostId === socket.id);
+    const me = currentRoom.players.find((p) => p.id === selfId);
+    renderGame(currentRoom, me, currentRoom.hostId === selfId);
   }
 });
 
 $('toggle-group-vote').addEventListener('change', () => {
   if (!currentRoom) return;
-  const me = currentRoom.players.find((p) => p.id === socket.id);
-  renderGame(currentRoom, me, currentRoom.hostId === socket.id);
+  const selfId = myId();
+  const me = currentRoom.players.find((p) => p.id === selfId);
+  renderGame(currentRoom, me, currentRoom.hostId === selfId);
 });
 
 $('btn-add-custom-dare').addEventListener('click', () => {
   const txt = $('input-custom-dare').value.trim();
   if (!txt) return;
-  socket.emit('add_custom_dare', txt);
+  gameEmit('add_custom_dare', txt);
   $('input-custom-dare').value = '';
   playSfx('pop');
 });
 
 $('btn-start-game').addEventListener('click', () => {
   playSfx('reveal');
-  socket.emit('start_game', { withTutorial: $('toggle-tutorial').checked });
+  haptic([30, 40, 30]);
+  gameEmit('start_game', { withTutorial: $('toggle-tutorial').checked });
 });
 
 // Writing Controls
@@ -1026,26 +1168,36 @@ $('btn-submit-message').addEventListener('click', () => {
     showToast('Choisis d’abord ta cible !');
     return;
   }
+  const useVoice = writingInputMode === 'voice' && Boolean(disguisedAudioDataUrl);
   const text = $('input-message').value.trim();
-  if (text.length < 3) {
-    showToast('Écris un vrai message (au moins 3 caractères).');
+  if (!useVoice && text.length < 3) {
+    showToast(
+      writingInputMode === 'voice'
+        ? 'Enregistre d’abord ton secret vocal modifié !'
+        : 'Écris un vrai message (au moins 3 caractères).'
+    );
     return;
   }
   playSfx('pop');
-  const actingId = passPhoneRevealedFor || socket.id;
-  socket.emit('submit_message', {
+  haptic(30);
+  const actingId = passPhoneRevealedFor || myId();
+  gameEmit('submit_message', {
     targetId: isAveu ? null : selectedTargetId,
     category: selectedCategory,
-    text,
+    text: useVoice ? text || '🎙️ Confession vocale anonyme' : text,
+    audioDataUrl: useVoice ? disguisedAudioDataUrl : null,
+    voiceEffect: useVoice ? selectedVoiceEffect : null,
     playerId: actingId
   });
+  if (useVoice) bumpProfileStat('voiceSecrets', 1, 25);
   $('input-message').value = '';
+  clearDisguisedVoice();
   passPhoneRevealedFor = null;
 });
 
 $('btn-reroll-dare').addEventListener('click', () => {
   playSfx('pop');
-  socket.emit('reroll_dare');
+  gameEmit('reroll_dare');
 });
 
 // 3D Card Manual Flip toggle
@@ -1054,24 +1206,25 @@ $('secret-flip-card').addEventListener('click', () => {
 });
 
 // Jokers
-$('btn-use-hint').addEventListener('click', () => { playSfx('pop'); socket.emit('use_hint'); });
-$('btn-use-shield').addEventListener('click', () => { playSfx('pop'); socket.emit('use_shield'); });
-$('btn-use-double').addEventListener('click', () => { playSfx('pop'); socket.emit('use_double_bet'); });
+$('btn-use-hint').addEventListener('click', () => { playSfx('pop'); gameEmit('use_hint'); });
+$('btn-use-shield').addEventListener('click', () => { playSfx('pop'); gameEmit('use_shield'); });
+$('btn-use-double').addEventListener('click', () => { playSfx('pop'); gameEmit('use_double_bet'); });
 
 // Roulette Choices
-$('btn-roulette-assume').addEventListener('click', () => { playSfx('pop'); socket.emit('roulette_choice', 'assume'); });
-$('btn-roulette-dare').addEventListener('click', () => { playSfx('pop'); socket.emit('roulette_choice', 'double_dare'); });
+$('btn-roulette-assume').addEventListener('click', () => { playSfx('pop'); gameEmit('roulette_choice', 'assume'); });
+$('btn-roulette-dare').addEventListener('click', () => { playSfx('pop'); gameEmit('roulette_choice', 'double_dare'); });
 
 // Flow Controls
-$('btn-next-step').addEventListener('click', () => { playSfx('pop'); socket.emit('next_step'); });
-$('btn-mg-next').addEventListener('click', () => { playSfx('pop'); socket.emit('next_step'); });
-$('btn-play-again').addEventListener('click', () => { playSfx('pop'); socket.emit('play_again'); });
+$('btn-next-step').addEventListener('click', () => { playSfx('pop'); gameEmit('next_step'); });
+$('btn-mg-next').addEventListener('click', () => { playSfx('pop'); gameEmit('next_step'); });
+$('btn-play-again').addEventListener('click', () => { playSfx('pop'); gameEmit('play_again'); });
 
 // Live Reactions
 document.querySelectorAll('.react-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     playSfx('pop');
-    socket.emit('send_reaction', btn.dataset.emoji);
+    haptic(15);
+    gameEmit('send_reaction', btn.dataset.emoji);
   });
 });
 
@@ -1257,6 +1410,18 @@ async function exportStoryPNG() {
   const file = new File([blob], `tell-me-story-${currentRoom.code}.png`, { type: 'image/png' });
 
   playSfx('win');
+  haptic([30, 40, 30]);
+  try {
+    if (window.TellMeNative && typeof window.TellMeNative.shareImage === 'function') {
+      const dataUrl = canvas.toDataURL('image/png');
+      window.TellMeNative.shareImage(
+        dataUrl,
+        `tell-me-story-${currentRoom.code}.png`,
+        `Qui ose jouer avec nous sur TELL ME ? 🔥 Code : ${currentRoom.code}`
+      );
+      return;
+    }
+  } catch (_) {}
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({
@@ -1351,7 +1516,7 @@ $('btn-record-voice').addEventListener('click', async () => {
       const reader = new FileReader();
       reader.onloadend = () => {
         if (typeof reader.result === 'string') {
-          socket.emit('send_voice_note', { audioDataUrl: reader.result, durationSec });
+          gameEmit('send_voice_note', { audioDataUrl: reader.result, durationSec });
           playSfx('pop');
         }
       };
@@ -1381,7 +1546,7 @@ $('chat-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const msg = $('chat-input').value.trim();
   if (!msg) return;
-  socket.emit('send_chat', msg);
+  gameEmit('send_chat', msg);
   $('chat-input').value = '';
 });
 
@@ -1454,13 +1619,15 @@ function clearWakeTimers() {
   wakeRetryBtnTimer = null;
 }
 
-function startWakeCheck() {
+function startWakeCheck(forceOverlay = false) {
   clearWakeTimers();
-  fetch('/health', { cache: 'no-store' }).catch(() => {});
+  fetch(apiUrl('/health'), { cache: 'no-store' }).catch(() => {});
   if (socket.connected) return;
+  const shouldBlock = forceOverlay || (activeTransport === 'online' && (onlineConnectPending || (currentRoom && !currentRoom.isOffline)));
+  if (!shouldBlock) return;
 
   wakeOverlayTimer = setTimeout(() => {
-    if (socket.connected) return;
+    if (socket.connected || activeTransport === 'offline') return;
     wasDisconnectedOrWaking = true;
     $('loading-overlay').classList.remove('hidden');
     $('loading-title').textContent = 'Réveil du serveur Gabao Vision...';
@@ -1469,24 +1636,27 @@ function startWakeCheck() {
   }, 1800);
 
   wakeRetryBtnTimer = setTimeout(() => {
-    if (!socket.connected) {
+    if (!socket.connected && activeTransport !== 'offline') {
       $('btn-retry-connect')?.classList.remove('hidden');
       $('loading-sub').textContent = 'Le serveur met un peu plus de temps que prévu à démarrer.';
     }
   }, 14000);
 }
-startWakeCheck();
+startWakeCheck(false);
 
 $('btn-retry-connect')?.addEventListener('click', () => {
   playSfx('pop');
   $('btn-retry-connect').classList.add('hidden');
   $('loading-sub').textContent = 'Nouvelle tentative de connexion...';
-  fetch('/health', { cache: 'no-store' }).catch(() => {});
+  fetch(apiUrl('/health'), { cache: 'no-store' }).catch(() => {});
   if (!socket.connected) socket.connect();
-  startWakeCheck();
+  startWakeCheck(true);
 });
 
 socket.on('disconnect', () => {
+  if (activeTransport === 'offline' || (!onlineConnectPending && (!currentRoom || currentRoom.isOffline))) {
+    return;
+  }
   wasDisconnectedOrWaking = true;
   $('loading-overlay').classList.remove('hidden');
   $('loading-title').textContent = 'Connexion perdue...';
@@ -1506,6 +1676,7 @@ socket.on('connect', () => {
 });
 
 socket.on('connect_error', () => {
+  if (activeTransport === 'offline' || (!onlineConnectPending && !currentRoom)) return;
   wasDisconnectedOrWaking = true;
   setNetworkBanner('⏳ Serveur en cours de réveil ou réseau instable...', 'is-waking');
 });
@@ -1536,7 +1707,7 @@ window.addEventListener('offline', () => {
 window.addEventListener('online', () => {
   setNetworkBanner('🔄 Connexion retrouvée, synchronisation...', 'is-waking');
   showAlert('Connexion internet rétablie !', 'success', { title: 'De retour en ligne' });
-  fetch('/health', { cache: 'no-store' }).catch(() => {});
+  fetch(apiUrl('/health'), { cache: 'no-store' }).catch(() => {});
   if (!socket.connected) socket.connect();
 });
 
@@ -1603,14 +1774,23 @@ if (typeof console !== 'undefined' && console.log) {
 socket.on('live_reaction', ({ emoji }) => spawnFloatingEmoji(emoji));
 
 socket.on('packs_list', (packs) => {
-  packsList = packs;
-  renderPacks();
+  if (activeTransport !== 'offline') {
+    packsList = packs;
+    renderPacks();
+  }
 });
 
 socket.on('room_state', (room) => {
+  activeTransport = 'online';
+  onlineConnectPending = false;
+  handleRoomState(room);
+});
+
+function handleRoomState(room) {
   currentRoom = room;
-  const me = room.players.find((p) => p.id === socket.id);
-  const isHost = room.hostId === socket.id;
+  const selfId = myId();
+  const me = room.players.find((p) => p.id === selfId);
+  const isHost = room.hostId === selfId;
 
   // Coin gain dopamine animation
   if (me && lastCoins !== null && me.coins > lastCoins) {
@@ -1624,21 +1804,29 @@ socket.on('room_state', (room) => {
   }
   lastChatLen = room.chat.length;
 
-  // Phase change cues
+  // Phase change cues + native haptics
   if (room.phase !== lastPhase) {
-    if (room.phase === 'voting') playSfx('reveal');
-    else if (room.phase === 'verdict') {
+    if (room.phase === 'voting') {
+      playSfx('reveal');
+      haptic([25, 45, 25]);
+    } else if (room.phase === 'verdict') {
       playSfx('verdict');
       if (room.verdict?.authorCaught) {
+        haptic([120, 40, 180]);
         document.body.classList.add('screen-shake');
         setTimeout(() => document.body.classList.remove('screen-shake'), 460);
       } else {
+        haptic([40, 30, 80]);
         launchConfetti();
+        if (room.verdict?.authorId === selfId) bumpProfileStat('bluffs', 1, 35);
       }
     } else if (room.phase === 'podium') {
       playSfx('win');
+      haptic([60, 40, 60, 40, 160]);
       launchConfetti();
+      bumpProfileStat('games', 1, 60);
     } else if (room.phase === 'minigame' && room.minigame?.type === 'roulette') {
+      haptic([30, 50, 30, 50, 90]);
       const barrel = $('roulette-barrel');
       if (barrel) {
         barrel.classList.remove('spinning');
@@ -1669,12 +1857,13 @@ socket.on('room_state', (room) => {
     showScreen('screen-game');
     renderGame(room, me, isHost);
   }
-});
+}
 
 function renderPacks() {
   const container = $('packs-container');
   if (!container) return;
-  const isHost = currentRoom ? currentRoom.hostId === socket.id : true;
+  const selfId = myId();
+  const isHost = currentRoom ? currentRoom.hostId === selfId : true;
   const activePackId = currentRoom ? currentRoom.packId : selectedPackId;
 
   container.innerHTML = packsList
@@ -1710,7 +1899,7 @@ function renderPacks() {
       }
       selectedPackId = pack.id;
       playSfx('pop');
-      socket.emit('select_pack', selectedPackId);
+      gameEmit('select_pack', selectedPackId);
     });
   });
 }
@@ -1738,7 +1927,7 @@ function renderLobby(room, isHost) {
   $('lobby-players').querySelectorAll('.remove-player-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       playSfx('pop');
-      socket.emit('remove_local_player', btn.dataset.remove);
+      gameEmit('remove_local_player', btn.dataset.remove);
     });
   });
 
@@ -1838,9 +2027,10 @@ function renderGame(room, me, isHost) {
       return;
     }
 
-    const hasLocalFriends = isHost && room.players.some((p) => p.isLocal && p.id !== socket.id);
+    const selfId = myId();
+    const hasLocalFriends = isHost && room.players.some((p) => p.isLocal && p.id !== selfId);
     const localWritersPending = hasLocalFriends
-      ? room.players.filter((p) => (p.id === socket.id || p.isLocal) && !p.hasSubmitted)
+      ? room.players.filter((p) => (p.id === selfId || p.isLocal) && !p.hasSubmitted)
       : [];
     const activeWriter = hasLocalFriends ? localWritersPending[0] || null : me;
 
@@ -1863,7 +2053,7 @@ function renderGame(room, me, isHost) {
       $('local-writer-banner').classList.add('hidden');
     }
 
-    const writerId = activeWriter ? activeWriter.id : socket.id;
+    const writerId = activeWriter ? activeWriter.id : myId();
     const targets = room.players.filter((p) => p.id !== writerId);
     if (!selectedTargetId || !targets.some((t) => t.id === selectedTargetId)) {
       selectedTargetId = targets[0]?.id || null;
@@ -1911,6 +2101,21 @@ function renderGame(room, me, isHost) {
       rev.category === 'aveu' ? 'Tout le groupe' : target ? target.name : 'Un joueur';
     $('reveal-text').textContent = `"${rev.text}"`;
 
+    // Disguised Voice Secret playback (Feature #1)
+    const revAudioWrap = $('reveal-audio-wrap');
+    const revAudioPlayer = $('reveal-audio-player');
+    if (revAudioWrap && revAudioPlayer) {
+      if (rev.audio && isSafeAudioDataUrl(rev.audio)) {
+        const effNames = { dark: 'DARK / ANONYMOUS', robot: 'ROBOT', chipmunk: 'CHIPMUNK', raw: 'VOCAL' };
+        revAudioWrap.classList.remove('hidden');
+        $('reveal-voice-badge').textContent = `🎙️ VOIX MODIFIÉE • ${effNames[rev.voiceEffect] || 'ANONYME'}`;
+        if (revAudioPlayer.src !== rev.audio) revAudioPlayer.src = rev.audio;
+      } else {
+        revAudioWrap.classList.add('hidden');
+        revAudioPlayer.removeAttribute('src');
+      }
+    }
+
     // Trigger Wax Seal -> 3D Flip once per reveal
     if (rev.id !== lastRevealId) {
       lastRevealId = rev.id;
@@ -1943,9 +2148,10 @@ function renderGame(room, me, isHost) {
       $('public-vote-box').classList.add('hidden');
     }
 
-    const hasLocalFriends = isHost && room.players.some((p) => p.isLocal && p.id !== socket.id);
+    const selfId = myId();
+    const hasLocalFriends = isHost && room.players.some((p) => p.isLocal && p.id !== selfId);
     const localVotersPending = hasLocalFriends
-      ? room.players.filter((p) => (p.id === socket.id || p.isLocal) && !p.hasVoted)
+      ? room.players.filter((p) => (p.id === selfId || p.isLocal) && !p.hasVoted)
       : [];
     const activeVoter = hasLocalFriends ? localVotersPending[0] || null : me;
     const isGroupVote = hasLocalFriends && $('toggle-group-vote').checked;
@@ -1976,13 +2182,13 @@ function renderGame(room, me, isHost) {
         btn.addEventListener('click', () => {
           playSfx('pop');
           if (hasLocalFriends) {
-            socket.emit('cast_vote', {
+            gameEmit('cast_vote', {
               suspectId: btn.dataset.suspect,
               playerId: activeVoter.id,
               groupVote: isGroupVote
             });
           } else {
-            socket.emit('cast_vote', btn.dataset.suspect);
+            gameEmit('cast_vote', btn.dataset.suspect);
           }
         });
       });
@@ -2018,12 +2224,26 @@ function renderGame(room, me, isHost) {
     $('dare-text').textContent = v.dare.shieldBlocked ? `🛡️ ${v.dare.text}` : `👉 "${v.dare.text}"`;
     $('dare-shot-rule')?.classList.toggle('hidden', Boolean(v.dare.shieldBlocked));
 
+    const selfId = myId();
     const canReroll =
       !v.dare.shieldBlocked &&
       victimPlayer &&
       victimPlayer.coins >= 30 &&
-      (victimPlayer.id === socket.id || (isHost && victimPlayer.isLocal));
+      (victimPlayer.id === selfId || (isHost && victimPlayer.isLocal));
     $('btn-reroll-dare').classList.toggle('hidden', !canReroll);
+
+    // Dare action row & ephemeral 10s photo proof viewer (Feature #3)
+    const canSubmitDareAction =
+      !v.dare.shieldBlocked &&
+      victimPlayer &&
+      (victimPlayer.id === selfId || (isHost && victimPlayer.isLocal));
+    $('dare-action-row')?.classList.toggle('hidden', Boolean(v.dare.shieldBlocked));
+    $('btn-proof-upload')?.classList.toggle('hidden', !canSubmitDareAction);
+    $('btn-dare-shot')?.classList.toggle('hidden', !canSubmitDareAction || Boolean(v.dare.shotTaken));
+    if ($('btn-dare-shot')) {
+      $('btn-dare-shot').textContent = v.dare.shotTaken ? '🥃 Shot assumé ✓' : '🥃 1 Shot';
+    }
+    renderDareProofUI(v.dare);
 
     $('points-list').innerHTML = v.pointsAwarded
       .map((pt) => `<span class="point-pill">${escapeHtml(pt.name)} : ${escapeHtml(pt.delta)}</span>`)
@@ -2039,17 +2259,18 @@ function renderGame(room, me, isHost) {
     $('mg-title').textContent = room.minigame.title;
     $('mg-question').textContent = room.minigame.question;
 
-    const hasLocalFriends = isHost && room.players.some((p) => p.isLocal && p.id !== socket.id);
+    const selfId = myId();
+    const hasLocalFriends = isHost && room.players.some((p) => p.isLocal && p.id !== selfId);
     const hasResult = Boolean(room.minigameResult);
     const isRoulette = room.minigame.type === 'roulette';
     const voted = hasLocalFriends
-      ? room.players.filter((p) => p.id === socket.id || p.isLocal).every((p) => p.hasVoted)
+      ? room.players.filter((p) => p.id === selfId || p.isLocal).every((p) => p.hasVoted)
       : Boolean(me?.hasVoted);
 
     $('mg-roulette-box').classList.toggle('hidden', !isRoulette || hasResult);
     if (isRoulette && !hasResult) {
       const targetPlayer = room.players.find((p) => p.id === room.minigame.targetId);
-      const canAct = room.minigame.targetId === socket.id || (isHost && targetPlayer?.isLocal);
+      const canAct = room.minigame.targetId === selfId || (isHost && targetPlayer?.isLocal);
       $('mg-roulette-target').textContent = canAct
         ? `🎯 Le barillet s’arrête sur ${room.minigame.targetName} ! Tu assumes ou Double Gage ?`
         : `🎯 Le barillet vise ${room.minigame.targetName}... En attente de sa décision !`;
@@ -2076,9 +2297,9 @@ function renderGame(room, me, isHost) {
         btn.addEventListener('click', () => {
           playSfx('pop');
           if (hasLocalFriends) {
-            socket.emit('cast_minigame_vote', { targetId: btn.dataset.mg, groupVote: true });
+            gameEmit('cast_minigame_vote', { targetId: btn.dataset.mg, groupVote: true });
           } else {
-            socket.emit('cast_minigame_vote', btn.dataset.mg);
+            gameEmit('cast_minigame_vote', btn.dataset.mg);
           }
         });
       });
@@ -2128,4 +2349,852 @@ function renderGame(room, me, isHost) {
     $('btn-play-again').classList.toggle('hidden', !isHost);
   }
 }
+
+// =========================================================================
+// v2.0 MODULE 1: 4-TAB HOME BOTTOM NAVIGATION
+// =========================================================================
+document.querySelectorAll('.hnav-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    playSfx('pop');
+    haptic(15);
+    showScreen(btn.dataset.target);
+  });
+});
+document.body.classList.add('has-home-nav');
+
+$('btn-profile-boutique')?.addEventListener('click', async () => {
+  playSfx('pop');
+  await loadShopCatalog();
+  renderBoutiqueModal();
+  $('boutique-modal').classList.remove('hidden');
+});
+
+// =========================================================================
+// v2.0 MODULE 2: PROFIL PERSISTANT, XP, BADGES & STATS (Feature #7)
+// =========================================================================
+const PROFILE_KEY = 'tellme_profile_v2';
+let playerProfile = {
+  pseudo: '',
+  xp: 0,
+  games: 0,
+  bluffs: 0,
+  proofs: 0,
+  shots: 0,
+  voiceSecrets: 0,
+  bombePlays: 0,
+  confessionsPosted: 0
+};
+try {
+  const savedProf = JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}');
+  if (savedProf && typeof savedProf === 'object') {
+    playerProfile = { ...playerProfile, ...savedProf };
+  }
+} catch (_) {}
+
+if (playerProfile.pseudo && $('input-name')) {
+  $('input-name').value = playerProfile.pseudo;
+}
+
+function persistProfile() {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(playerProfile));
+  } catch (_) {}
+}
+
+function saveProfilePseudo(name) {
+  const clean = String(name || '').trim().slice(0, 16);
+  if (!clean) return;
+  playerProfile.pseudo = clean;
+  persistProfile();
+}
+
+function bumpProfileStat(key, delta = 1, xpGain = 0) {
+  playerProfile[key] = (Number(playerProfile[key]) || 0) + delta;
+  if (xpGain > 0) playerProfile.xp = (Number(playerProfile.xp) || 0) + xpGain;
+  persistProfile();
+}
+
+function getProfileRank(xp) {
+  if (xp >= 1200) return 'LÉGENDE 241 👑';
+  if (xp >= 600) return 'BOSS DES SOIRÉES 🔥';
+  if (xp >= 250) return 'MAÎTRE BLUFFEUR 🎭';
+  if (xp >= 80) return 'INITIÉ VIP ⭐';
+  return 'DÉBUTANT';
+}
+
+function renderProfileScreen() {
+  const xp = Number(playerProfile.xp) || 0;
+  const levelTarget = xp >= 1200 ? 1200 : xp >= 600 ? 1200 : xp >= 250 ? 600 : xp >= 80 ? 250 : 80;
+  const pct = Math.min(100, Math.round((xp / levelTarget) * 100));
+
+  if ($('profile-avatar')) $('profile-avatar').innerHTML = getAvatarSVG(myAvatar, 'victorious', 68);
+  if ($('profile-name-display')) {
+    $('profile-name-display').textContent = playerProfile.pseudo || $('input-name')?.value.trim() || 'Joueur 241';
+  }
+  if ($('profile-rank-pill')) $('profile-rank-pill').textContent = getProfileRank(xp);
+  if ($('profile-xp-text')) $('profile-xp-text').textContent = `${xp} / ${levelTarget} XP`;
+  if ($('profile-xp-fill')) $('profile-xp-fill').style.width = `${Math.max(6, pct)}%`;
+
+  const hasVip = unlockedPacks.has('hot') || unlockedPacks.has('clash');
+  if ($('profile-vip-badge')) $('profile-vip-badge').textContent = hasVip ? '👑 Membre VIP' : 'Compte Standard';
+  if ($('pstat-games')) $('pstat-games').textContent = playerProfile.games || 0;
+  if ($('pstat-bluffs')) $('pstat-bluffs').textContent = playerProfile.bluffs || 0;
+  if ($('pstat-proofs')) $('pstat-proofs').textContent = playerProfile.proofs || 0;
+  if ($('pstat-shots')) $('pstat-shots').textContent = playerProfile.shots || 0;
+
+  const badges = [
+    { icon: '🎭', title: 'Roi du Bluff', desc: 'Réussir 3 bluffs parfaits', ok: (playerProfile.bluffs || 0) >= 3 },
+    { icon: '🎙️', title: 'Voix Masquée', desc: '1er secret vocal modifié', ok: (playerProfile.voiceSecrets || 0) >= 1 },
+    { icon: '📸', title: 'Sans Pression', desc: '1re preuve photo validée', ok: (playerProfile.proofs || 0) >= 1 },
+    { icon: '🥃', title: 'Survivant Shot', desc: 'Assumer 3 shots', ok: (playerProfile.shots || 0) >= 3 },
+    { icon: '💣', title: 'Démineur Cash', desc: 'Jouer 2 Bombes Cash', ok: (playerProfile.bombePlays || 0) >= 2 },
+    { icon: '🕯️', title: 'Jeudi Confession', desc: 'Publier sur le mur 241', ok: (playerProfile.confessionsPosted || 0) >= 1 }
+  ];
+  if ($('profile-badges-grid')) {
+    $('profile-badges-grid').innerHTML = badges
+      .map(
+        (b) => `
+        <div class="badge-tile ${b.ok ? 'is-unlocked' : ''}">
+          <strong>${b.icon} ${b.title}</strong>
+          <span>${b.ok ? '✅ Débloqué !' : b.desc}</span>
+        </div>`
+      )
+      .join('');
+  }
+
+  if ($('profile-packs-summary')) {
+    const owned = Array.from(unlockedPacks);
+    $('profile-packs-summary').innerHTML = owned
+      .map((id) => `<span class="gold-pill" style="font-size:0.72rem;">✅ ${escapeHtml(id.toUpperCase())}</span>`)
+      .join('');
+  }
+}
+
+// =========================================================================
+// v2.0 MODULE 3: CHANGEUR DE VOIX ANONYME (Web Audio API, Feature #1)
+// =========================================================================
+let writingInputMode = 'text';
+let selectedVoiceEffect = 'dark';
+let disguisedAudioDataUrl = null;
+let vcRecorder = null;
+let vcStream = null;
+let vcChunks = [];
+let vcTimer = null;
+let vcSec = 0;
+
+function clearDisguisedVoice() {
+  disguisedAudioDataUrl = null;
+  if ($('vc-preview-wrap')) $('vc-preview-wrap').classList.add('hidden');
+  if ($('vc-preview-audio')) $('vc-preview-audio').removeAttribute('src');
+  if ($('vc-status')) $('vc-status').textContent = 'Aucun vocal enregistré';
+}
+
+function setWritingInputMode(mode) {
+  writingInputMode = mode;
+  $('btn-wmode-text')?.classList.toggle('active', mode === 'text');
+  $('btn-wmode-voice')?.classList.toggle('active', mode === 'voice');
+  $('writing-text-panel')?.classList.toggle('hidden', mode !== 'text');
+  $('writing-voice-panel')?.classList.toggle('hidden', mode !== 'voice');
+}
+
+$('btn-wmode-text')?.addEventListener('click', () => { playSfx('pop'); setWritingInputMode('text'); });
+$('btn-wmode-voice')?.addEventListener('click', () => { playSfx('pop'); setWritingInputMode('voice'); });
+
+document.querySelectorAll('.vc-effect-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.vc-effect-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    selectedVoiceEffect = btn.dataset.veffect || 'dark';
+    playSfx('pop');
+    haptic(15);
+  });
+});
+
+$('btn-vc-clear')?.addEventListener('click', () => {
+  playSfx('pop');
+  clearDisguisedVoice();
+});
+
+function audioBufferToWavDataUrl(buffer) {
+  const numChannels = 1;
+  const sampleRate = buffer.sampleRate;
+  const samples = buffer.getChannelData(0);
+  const dataBytes = samples.length * 2;
+  const ab = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(ab);
+
+  const writeStr = (off, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataBytes, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * numChannels * 2, true);
+  view.setUint16(32, numChannels * 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataBytes, true);
+
+  let offset = 44;
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    offset += 2;
+  }
+
+  const bytes = new Uint8Array(ab);
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return 'data:audio/wav;base64,' + btoa(bin);
+}
+
+async function applyVoiceDisguise(rawBlob, effect) {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!AudioCtx || !OfflineCtx) return null;
+
+  const arrayBuf = await rawBlob.arrayBuffer();
+  const tempCtx = new AudioCtx();
+  const decoded = await tempCtx.decodeAudioData(arrayBuf.slice(0));
+  if (tempCtx.close) tempCtx.close().catch(() => {});
+
+  const rate = effect === 'dark' ? 0.72 : effect === 'chipmunk' ? 1.42 : 0.96;
+  const targetSr = 16000;
+  const duration = Math.min(11, Math.max(0.5, decoded.duration / rate));
+  const frameCount = Math.ceil(duration * targetSr);
+  const offline = new OfflineCtx(1, frameCount, targetSr);
+
+  const src = offline.createBufferSource();
+  src.buffer = decoded;
+  src.playbackRate.value = rate;
+
+  if (effect === 'dark') {
+    const lp = offline.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1150;
+    const bass = offline.createBiquadFilter();
+    bass.type = 'lowshelf';
+    bass.frequency.value = 210;
+    bass.gain.value = 8;
+    src.connect(bass);
+    bass.connect(lp);
+    lp.connect(offline.destination);
+  } else if (effect === 'robot') {
+    const mod = offline.createOscillator();
+    mod.frequency.value = 55;
+    mod.type = 'sine';
+    const ring = offline.createGain();
+    ring.gain.value = 0.25;
+    mod.connect(ring.gain);
+    const bp = offline.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1050;
+    bp.Q.value = 1.2;
+    src.connect(ring);
+    ring.connect(bp);
+    bp.connect(offline.destination);
+    mod.start(0);
+  } else {
+    const hp = offline.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 240;
+    src.connect(hp);
+    hp.connect(offline.destination);
+  }
+
+  src.start(0);
+  const rendered = await offline.startRendering();
+  return audioBufferToWavDataUrl(rendered);
+}
+
+function resetVcBtn() {
+  const btn = $('btn-vc-record');
+  if (btn) {
+    btn.classList.remove('is-recording');
+    btn.textContent = '🎙️ Enregistrer mon secret (10s max)';
+  }
+  clearInterval(vcTimer);
+  vcTimer = null;
+  if (vcStream) {
+    vcStream.getTracks().forEach((t) => t.stop());
+    vcStream = null;
+  }
+}
+
+$('btn-vc-record')?.addEventListener('click', async () => {
+  if (vcRecorder && vcRecorder.state === 'recording') {
+    vcRecorder.stop();
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    showToast('Micro non disponible sur cet appareil.');
+    return;
+  }
+  try {
+    vcStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((m) =>
+      MediaRecorder.isTypeSupported(m)
+    );
+    vcChunks = [];
+    vcSec = 0;
+    vcRecorder = mime
+      ? new MediaRecorder(vcStream, { mimeType: mime, audioBitsPerSecond: 32000 })
+      : new MediaRecorder(vcStream);
+
+    vcRecorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) vcChunks.push(e.data);
+    };
+
+    vcRecorder.onstop = async () => {
+      const rawBlob = new Blob(vcChunks, { type: vcRecorder.mimeType || 'audio/webm' });
+      const chosenEffect = selectedVoiceEffect;
+      resetVcBtn();
+      if (rawBlob.size < 200) return;
+      $('vc-status').textContent = '🔮 Transformation anonyme de la voix...';
+      try {
+        const disguised = await applyVoiceDisguise(rawBlob, chosenEffect);
+        if (disguised && disguised.length < 640000) {
+          disguisedAudioDataUrl = disguised;
+          $('vc-preview-audio').src = disguised;
+          $('vc-preview-wrap').classList.remove('hidden');
+          $('vc-status').textContent = `✅ Voix modifiée prête (${chosenEffect.toUpperCase()}) !`;
+          playSfx('coin');
+          haptic(30);
+        } else {
+          $('vc-status').textContent = '⚠️ Vocal trop long — essaie 6-8 secondes max.';
+        }
+      } catch (_) {
+        $('vc-status').textContent = 'Erreur de transformation audio. Réessaie.';
+      }
+    };
+
+    vcRecorder.start();
+    const btn = $('btn-vc-record');
+    btn.classList.add('is-recording');
+    btn.textContent = '⏹ Stop (0s / 10s)';
+    haptic(25);
+    vcTimer = setInterval(() => {
+      vcSec += 1;
+      btn.textContent = `⏹ Stop (${vcSec}s / 10s)`;
+      if (vcSec >= 10 && vcRecorder?.state === 'recording') vcRecorder.stop();
+    }, 1000);
+  } catch (_) {
+    resetVcBtn();
+    showToast('Autorise le micro pour enregistrer un secret vocal 🎤');
+  }
+});
+
+// =========================================================================
+// v2.0 MODULE 4: PREUVE PHOTO ÉPHÉMÈRE 10s & SHOT (Feature #3)
+// =========================================================================
+let lastRenderedProofTs = null;
+let proofCountdownTimer = null;
+
+function clearProofCountdown() {
+  clearInterval(proofCountdownTimer);
+  proofCountdownTimer = null;
+}
+
+function renderDareProofUI(dare) {
+  const wrap = $('dare-proof-wrap');
+  if (!wrap) return;
+  const proof = dare?.proof;
+  if (!proof || !proof.image) {
+    wrap.classList.add('hidden');
+    clearProofCountdown();
+    lastRenderedProofTs = null;
+    return;
+  }
+
+  wrap.classList.remove('hidden');
+  if (lastRenderedProofTs !== proof.ts) {
+    lastRenderedProofTs = proof.ts;
+    clearProofCountdown();
+    $('proof-img').src = proof.image;
+    $('proof-img').classList.add('is-blurred');
+    $('btn-reveal-proof').classList.remove('hidden');
+    $('proof-timer-pill').textContent = '10s';
+  }
+
+  const votes = Object.values(proof.votes || {});
+  const yes = votes.filter(Boolean).length;
+  const no = votes.length - yes;
+  const statusEl = $('proof-status-text');
+  const voteRow = $('proof-vote-row');
+
+  if (proof.resolved === 'approved') {
+    voteRow.classList.add('hidden');
+    statusEl.textContent = '✅ Preuve VALIDÉE par le groupe (+40 pts & +20 🪙) !';
+  } else if (proof.resolved === 'rejected') {
+    voteRow.classList.add('hidden');
+    statusEl.textContent = '🥃 Preuve REFUSÉE ! Direction 1 Shot !';
+  } else {
+    voteRow.classList.remove('hidden');
+    statusEl.textContent = `Votes en cours : ✅ ${yes}  •  ❌ ${no}`;
+  }
+}
+
+$('btn-proof-upload')?.addEventListener('click', () => {
+  playSfx('pop');
+  $('input-dare-proof')?.click();
+});
+
+$('input-dare-proof')?.addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 600;
+      const ratio = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * ratio));
+      canvas.height = Math.max(1, Math.round(img.height * ratio));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+      gameEmit('submit_dare_proof', { imageDataUrl: dataUrl });
+      bumpProfileStat('proofs', 1, 30);
+      playSfx('reveal');
+      haptic([30, 30, 30]);
+      showToast('Preuve photo envoyée au salon ! 📸');
+    };
+    img.src = String(reader.result || '');
+  };
+  reader.readAsDataURL(file);
+});
+
+$('btn-reveal-proof')?.addEventListener('click', () => {
+  clearProofCountdown();
+  const img = $('proof-img');
+  const btn = $('btn-reveal-proof');
+  const pill = $('proof-timer-pill');
+  img.classList.remove('is-blurred');
+  btn.classList.add('hidden');
+  haptic(25);
+  let left = 10;
+  pill.textContent = `${left}s`;
+  proofCountdownTimer = setInterval(() => {
+    left -= 1;
+    if (left <= 0) {
+      clearProofCountdown();
+      img.classList.add('is-blurred');
+      btn.classList.remove('hidden');
+      pill.textContent = 'Expiré';
+    } else {
+      pill.textContent = `${left}s`;
+    }
+  }, 1000);
+});
+
+$('btn-proof-approve')?.addEventListener('click', () => {
+  playSfx('coin');
+  haptic(30);
+  gameEmit('vote_dare_proof', { approve: true });
+});
+
+$('btn-proof-reject')?.addEventListener('click', () => {
+  playSfx('verdict');
+  haptic([80, 40, 80]);
+  gameEmit('vote_dare_proof', { approve: false });
+});
+
+$('btn-dare-shot')?.addEventListener('click', () => {
+  playSfx('verdict');
+  haptic([100, 40, 100]);
+  bumpProfileStat('shots', 1, 15);
+  gameEmit('mark_dare_shot');
+  showToast('🥃 Shot enregistré ! La partie continue !');
+});
+
+// =========================================================================
+// v2.0 MODULE 5: DÉTECTEUR DE MENSONGE HAPTIC (Feature #6)
+// =========================================================================
+let lieHoldTimer = null;
+let liePulseInterval = null;
+
+function stopLieScan() {
+  clearTimeout(lieHoldTimer);
+  clearInterval(liePulseInterval);
+  lieHoldTimer = null;
+  liePulseInterval = null;
+  $('lie-scanner')?.classList.remove('is-scanning');
+}
+
+$('btn-open-lie')?.addEventListener('click', () => {
+  playSfx('pop');
+  $('lie-result')?.classList.add('hidden');
+  $('lie-scanner-label').textContent = 'MAINTIENS (2,5s)';
+  $('lie-modal')?.classList.remove('hidden');
+});
+
+$('btn-close-lie')?.addEventListener('click', () => {
+  stopLieScan();
+  $('lie-modal')?.classList.add('hidden');
+});
+
+function startLieScan(e) {
+  if (e && e.cancelable) e.preventDefault();
+  stopLieScan();
+  $('lie-result').classList.add('hidden');
+  $('lie-scanner').classList.add('is-scanning');
+  $('lie-scanner-label').textContent = 'ANALYSE...';
+  haptic(35);
+  liePulseInterval = setInterval(() => {
+    playSfx('pop');
+    haptic(28);
+  }, 360);
+
+  lieHoldTimer = setTimeout(() => {
+    stopLieScan();
+    const isTruth = Math.random() >= 0.45;
+    const res = $('lie-result');
+    res.classList.remove('hidden', 'is-truth', 'is-lie');
+    if (isTruth) {
+      res.classList.add('is-truth');
+      res.textContent = '✅ VÉRITÉ VALIDÉE !';
+      playSfx('win');
+      haptic([40, 40, 90]);
+    } else {
+      res.classList.add('is-lie');
+      res.textContent = '🚨 MYTHO DÉTECTÉ ! 1 SHOT !';
+      playSfx('verdict');
+      haptic([180, 60, 180, 60, 220]);
+    }
+    $('lie-scanner-label').textContent = 'RECOMMENCER';
+  }, 2400);
+}
+
+const lieBtn = $('lie-scanner');
+if (lieBtn) {
+  lieBtn.addEventListener('touchstart', startLieScan, { passive: false });
+  lieBtn.addEventListener('mousedown', startLieScan);
+  lieBtn.addEventListener('touchend', () => {
+    if (lieHoldTimer) {
+      stopLieScan();
+      $('lie-scanner-label').textContent = 'TROP COURT !';
+    }
+  });
+  lieBtn.addEventListener('mouseup', () => {
+    if (lieHoldTimer) {
+      stopLieScan();
+      $('lie-scanner-label').textContent = 'TROP COURT !';
+    }
+  });
+}
+
+// =========================================================================
+// v2.0 MODULE 6: MODE EXPRESS « BOMBE CASH » (Feature #5, Hors-Ligne!)
+// =========================================================================
+const BOMBE_PROMPTS = {
+  soft: [
+    'Cite 3 quartiers de Libreville en 5 secondes !',
+    'La personne la plus jalouse de la salle ?',
+    'Ton pire mensonge à tes parents ?',
+    'Cite 3 raisons pour lesquelles tu ghostes quelqu’un !',
+    'Qui finirait fauché en premier au bout de 2 jours de fête ?',
+    'La dernière personne que tu as stalkée sur Insta/TikTok ?',
+    'Ton plus gros red flag en amitié ?',
+    'Qui met le plus de temps à répondre sur WhatsApp ?',
+    'Cite 2 trucs cachés dans ta galerie photo !',
+    'Qui est le plus gros menteur de ce groupe ?',
+    'La pire excuse que tu as donnée pour ne pas sortir ?',
+    'Qui a le pire goût musical ici ?'
+  ],
+  hot: [
+    'Prénom de la personne la plus attirante dans la salle ?',
+    'Dernier crush ou ex à qui tu as pensé cette semaine ?',
+    'Avec qui ici tu resterais 30s dans une chambre noire ?',
+    'Ton plus gros turn-on en 3 mots ?',
+    'Combien de personnes dans tes DM attendent une réponse ?',
+    'Plutôt premier soir ou attendre 3 dates ?',
+    'Cite 1 endroit insolite où tu aimerais embrasser quelqu’un !',
+    'Qui embrasse sûrement le mieux dans cette pièce ?',
+    'T’as déjà eu un crush sur un(e) pote d’un(e) ex ?',
+    'Ton message le plus chaud envoyé récemment ?'
+  ]
+};
+
+let bombeMode = 'soft';
+let bombeRunning = false;
+let bombeTickTimer = null;
+let bombeEndAt = 0;
+
+document.querySelectorAll('.bombe-mode-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.bombe-mode-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    bombeMode = btn.dataset.bmode || 'soft';
+    playSfx('pop');
+  });
+});
+
+function pickBombePrompt() {
+  const list = BOMBE_PROMPTS[bombeMode] || BOMBE_PROMPTS.soft;
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+function stopBombeLoop() {
+  clearTimeout(bombeTickTimer);
+  bombeTickTimer = null;
+  bombeRunning = false;
+}
+
+function scheduleBombeTick() {
+  if (!bombeRunning) return;
+  const remaining = bombeEndAt - Date.now();
+  if (remaining <= 0) {
+    stopBombeLoop();
+    const orb = $('bombe-orb');
+    orb.classList.remove('is-ticking', 'is-fast');
+    orb.classList.add('is-exploded');
+    $('bombe-state-label').textContent = 'BOOOOM !';
+    document.body.classList.add('bombe-flash');
+    setTimeout(() => document.body.classList.remove('bombe-flash'), 550);
+    playSfx('verdict');
+    haptic([240, 60, 240, 60, 320]);
+    const dare = offlineEngine
+      ? offlineEngine.getRandomDare(bombeMode)
+      : 'Bois 1 shot ou révèle ton dernier DM privé !';
+    $('bombe-dare-text').textContent = `"${dare}"`;
+    $('bombe-explosion-box').classList.remove('hidden');
+    $('btn-bombe-next').classList.add('hidden');
+    $('btn-bombe-start').classList.remove('hidden');
+    $('btn-bombe-start').textContent = '🔄 Relancer la Bombe';
+    $('btn-bombe-shot').classList.remove('hidden');
+    bumpProfileStat('bombePlays', 1, 20);
+    return;
+  }
+
+  const fast = remaining < 5000;
+  $('bombe-orb').classList.toggle('is-fast', fast);
+  playSfx('pop');
+  haptic(fast ? 45 : 22);
+  const nextDelay = Math.max(150, Math.min(820, Math.round(remaining / 14)));
+  bombeTickTimer = setTimeout(scheduleBombeTick, nextDelay);
+}
+
+$('btn-bombe-start')?.addEventListener('click', () => {
+  stopBombeLoop();
+  bombeRunning = true;
+  const fuseMs = 12000 + Math.floor(Math.random() * 14000);
+  bombeEndAt = Date.now() + fuseMs;
+  const orb = $('bombe-orb');
+  orb.classList.remove('is-exploded', 'is-fast');
+  orb.classList.add('is-ticking');
+  $('bombe-state-label').textContent = 'TIC-TAC...';
+  $('bombe-prompt-text').textContent = pickBombePrompt();
+  $('bombe-explosion-box').classList.add('hidden');
+  $('btn-bombe-start').classList.add('hidden');
+  $('btn-bombe-next').classList.remove('hidden');
+  $('btn-bombe-shot').classList.add('hidden');
+  scheduleBombeTick();
+});
+
+$('btn-bombe-next')?.addEventListener('click', () => {
+  if (!bombeRunning) return;
+  playSfx('reveal');
+  haptic(20);
+  $('bombe-prompt-text').textContent = pickBombePrompt();
+});
+
+$('btn-bombe-shot')?.addEventListener('click', () => {
+  bumpProfileStat('shots', 1, 15);
+  playSfx('verdict');
+  haptic(60);
+  $('btn-bombe-shot').classList.add('hidden');
+  showToast('🥃 Shot enregistré dans ton profil !');
+});
+
+// =========================================================================
+// v2.0 MODULE 7: MUR « JEUDI CONFESSION 241 » (Feature #4)
+// =========================================================================
+let currentConfCity = '';
+let confessionsCache = [];
+const CONF_CACHE_KEY = 'tellme_confessions_cache_v2';
+
+function formatConfAge(ts) {
+  const diffMin = Math.max(1, Math.round((Date.now() - (Number(ts) || Date.now())) / 60000));
+  if (diffMin < 60) return `il y a ${diffMin} min`;
+  const diffH = Math.round(diffMin / 60);
+  if (diffH < 24) return `il y a ${diffH} h`;
+  return `il y a ${Math.round(diffH / 24)} j`;
+}
+
+function renderConfessionsFeed(list) {
+  const feed = $('confessions-feed');
+  if (!feed) return;
+  if (!list.length) {
+    feed.innerHTML = '<div class="glass-card center-text"><p class="muted">Aucune confession ici pour le moment. Balance la première ! 🕯️</p></div>';
+    return;
+  }
+
+  feed.innerHTML = list
+    .map((c) => {
+      const r = c.reactions || {};
+      const comments = Array.isArray(c.comments) ? c.comments : [];
+      return `
+        <article class="conf-post-card" data-cid="${escapeHtml(c.id)}">
+          <div class="conf-post-meta">
+            <span class="conf-post-tag">${escapeHtml(c.tag || '🤫 Secret')}</span>
+            <span class="conf-post-city">📍 ${escapeHtml(c.city || 'Gabon')} • ${escapeHtml(formatConfAge(c.createdAt))}</span>
+          </div>
+          <p class="conf-post-text">"${escapeHtml(c.text)}"</p>
+          <div class="conf-reactions-row">
+            ${['🔥', '💀', '🧢', '😱']
+              .map(
+                (em) =>
+                  `<button type="button" class="conf-react-btn" data-cid="${escapeHtml(c.id)}" data-emoji="${em}">${em} ${Number(r[em]) || 0}</button>`
+              )
+              .join('')}
+          </div>
+          <div class="conf-comments-box">
+            ${comments
+              .slice(-3)
+              .map(
+                (cm) =>
+                  `<div class="conf-comment-item"><strong>${escapeHtml(cm.pseudo)}:</strong> ${escapeHtml(cm.text)}</div>`
+              )
+              .join('')}
+            <form class="conf-comment-form" data-cid="${escapeHtml(c.id)}">
+              <input type="text" maxlength="140" placeholder="Réagis anonymement..." />
+              <button type="submit" class="btn-vip btn-violet btn-xs">Envoyer</button>
+            </form>
+          </div>
+        </article>`;
+    })
+    .join('');
+
+  feed.querySelectorAll('.conf-react-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      playSfx('pop');
+      haptic(15);
+      const cid = btn.dataset.cid;
+      const emoji = btn.dataset.emoji;
+      try {
+        const res = await fetch(apiUrl(`/api/confessions/${encodeURIComponent(cid)}/react`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ emoji })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.confession) {
+            confessionsCache = confessionsCache.map((x) => (x.id === cid ? data.confession : x));
+            renderConfessionsFeed(confessionsCache);
+          }
+        }
+      } catch (_) {}
+    });
+  });
+
+  feed.querySelectorAll('.conf-comment-form').forEach((form) => {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = form.querySelector('input');
+      const text = input.value.trim();
+      if (text.length < 2) return;
+      const cid = form.dataset.cid;
+      try {
+        const res = await fetch(apiUrl(`/api/confessions/${encodeURIComponent(cid)}/comment`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, pseudo: playerProfile.pseudo || 'Anonyme 241' })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          input.value = '';
+          if (data.confession) {
+            confessionsCache = confessionsCache.map((x) => (x.id === cid ? data.confession : x));
+            renderConfessionsFeed(confessionsCache);
+          }
+        }
+      } catch (_) {
+        showToast('Impossible de commenter hors-ligne.');
+      }
+    });
+  });
+}
+
+async function loadConfessionsWall(city = '') {
+  currentConfCity = city;
+  const qs = city ? `?city=${encodeURIComponent(city)}` : '';
+  try {
+    const res = await fetch(apiUrl(`/api/confessions${qs}`));
+    if (res.ok) {
+      const data = await res.json();
+      confessionsCache = Array.isArray(data.confessions) ? data.confessions : [];
+      try {
+        localStorage.setItem(CONF_CACHE_KEY, JSON.stringify(confessionsCache.slice(0, 30)));
+      } catch (_) {}
+      renderConfessionsFeed(confessionsCache);
+      return;
+    }
+  } catch (_) {}
+
+  try {
+    const cached = JSON.parse(localStorage.getItem(CONF_CACHE_KEY) || '[]');
+    confessionsCache = city ? cached.filter((c) => c.city === city) : cached;
+    renderConfessionsFeed(confessionsCache);
+  } catch (_) {}
+}
+
+document.querySelectorAll('.city-pill').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.city-pill').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    playSfx('pop');
+    loadConfessionsWall(btn.dataset.city || '');
+  });
+});
+
+$('btn-refresh-confessions')?.addEventListener('click', () => {
+  playSfx('pop');
+  loadConfessionsWall(currentConfCity);
+});
+
+$('btn-post-confession')?.addEventListener('click', async () => {
+  const text = $('conf-input-text').value.trim();
+  if (text.length < 10) {
+    showToast('Écris une vraie confession (au moins 10 caractères).');
+    return;
+  }
+  const city = $('conf-city-select').value;
+  const tag = $('conf-tag-select').value;
+  const btn = $('btn-post-confession');
+  btn.disabled = true;
+  btn.textContent = '⏳ Publication...';
+  try {
+    const res = await fetch(apiUrl('/api/confessions'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ city, tag, text })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showAlert(data.error || 'Publication impossible.', 'error');
+      return;
+    }
+    $('conf-input-text').value = '';
+    bumpProfileStat('confessionsPosted', 1, 25);
+    playSfx('win');
+    haptic([30, 30]);
+    showAlert('Ta confession anonyme est en ligne sur le mur 241 !', 'success', { title: '🕯️ Publiée !' });
+    loadConfessionsWall(currentConfCity);
+  } catch (_) {
+    showAlert('Connexion requise pour publier sur le mur 241.', 'warning');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🕯️ Publier en anonyme';
+  }
+});
 })();

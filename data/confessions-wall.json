@@ -1,0 +1,126 @@
+[
+  {
+    "id": "conf-241-1",
+    "city": "Libreville",
+    "tag": "ðŸ”¥ Crush",
+    "text": "Je fais croire Ã  mon meilleur pote que j'oublie son anniv chaque annÃ©e mais en vrai j'ai dÃ©jÃ  un crush sur sa sÅ“ur depuis la fac Ã  l'UOB...",
+    "reactions": {
+      "ðŸ”¥": 18,
+      "ðŸ’€": 9,
+      "ðŸ§¢": 2,
+      "ðŸ˜±": 11
+    },
+    "comments": [
+      {
+        "pseudo": "Anonyme LBV",
+        "text": "Chef tu joues avec le feu, un jeudi confession va tout gÃ¢ter ðŸ˜­",
+        "ts": 1797600000000
+      }
+    ],
+    "createdAt": 1797598000000
+  },
+  {
+    "id": "conf-241-2",
+    "city": "Port-Gentil",
+    "tag": "ðŸ˜ˆ SoirÃ©e",
+    "text": "On a fini la soirÃ©e sur la plage Ã  4h du mat et mon ex a cru que le taxi avait annulÃ© alors que c'est moi qui ai coupÃ© le Wi-Fi de la maison.",
+    "reactions": {
+      "ðŸ”¥": 24,
+      "ðŸ’€": 31,
+      "ðŸ§¢": 4,
+      "ðŸ˜±": 8
+    },
+    "comments": [],
+    "createdAt": 1797594000000
+  },
+  {
+    "id": "conf-241-3",
+    "city": "Akanda",
+    "tag": "ðŸ¤« Secret",
+    "text": "Toute la bande pense que je suis calme et posÃ©e, mais c'est moi qui ai le faux compte qui commente tous les dramas de la citÃ©.",
+    "reactions": {
+      "ðŸ”¥": 12,
+      "ðŸ’€": 19,
+      "ðŸ§¢": 6,
+      "ðŸ˜±": 27
+    },
+    "comments": [
+      {
+        "pseudo": "EnquÃªteur 241",
+        "text": "Je savais que c'Ã©tait quelqu'un du groupe ðŸ˜‚",
+        "ts": 1797592000000
+      }
+    ],
+    "createdAt": 1797590000000
+  },
+  {
+    "id": "conf-241-4",
+    "city": "Diaspora",
+    "tag": "ðŸ”¥ Crush",
+    "text": "Depuis Paris je parle encore Ã  deux personnes diffÃ©rentes Ã  Libreville qui croient toutes les deux que je rentre en dÃ©cembre pour elles.",
+    "reactions": {
+      "ðŸ”¥": 15,
+      "ðŸ’€": 42,
+      "ðŸ§¢": 10,
+      "ðŸ˜±": 21
+    },
+    "comments": [],
+    "createdAt": 1797585000000
+  },
+  {
+    "id": "conf-241-5",
+    "city": "Franceville",
+    "tag": "ðŸ’¸ Dossier",
+    "text": "J'ai empruntÃ© 25 000 Ã  mon cousin pour Â« un projet urgent Â» et je l'ai mis dans une table VIP le soir mÃªme. Je vais rembourser en janvier promis.",
+    "reactions": {
+      "ðŸ”¥": 9,
+      "ðŸ’€": 36,
+      "ðŸ§¢": 14,
+      "ðŸ˜±": 7
+    },
+    "comments": [],
+    "createdAt": 1797580000000
+  },
+  {
+    "id": "conf-241-6",
+    "city": "Libreville",
+    "tag": "ðŸ¤« Secret",
+    "text": "Une fille de notre bande m'a embrassÃ© pendant le jeu de la bouteille il y a 6 mois. On fait semblant d'Ãªtre juste potes devant son gars.",
+    "reactions": {
+      "ðŸ”¥": 29,
+      "ðŸ’€": 17,
+      "ðŸ§¢": 3,
+      "ðŸ˜±": 34
+    },
+    "comments": [],
+    "createdAt": 1797574000000
+  },
+  {
+    "id": "conf-241-7",
+    "city": "Port-Gentil",
+    "tag": "ðŸ˜ˆ SoirÃ©e",
+    "text": "La derniÃ¨re fois qu'on a jouÃ© Ã  TELL ME chez moi, le gage des 30 secondes dans la chambre a fini en couple officiel 2 semaines aprÃ¨s.",
+    "reactions": {
+      "ðŸ”¥": 41,
+      "ðŸ’€": 5,
+      "ðŸ§¢": 2,
+      "ðŸ˜±": 16
+    },
+    "comments": [],
+    "createdAt": 1797568000000
+  },
+  {
+    "id": "conf-241-8",
+    "city": "Oyem",
+    "tag": "ðŸ’¸ Dossier",
+    "text": "Je dis Ã  tout le monde que mon phone est en panne dÃ¨s que je veux esquiver une sortie oÃ¹ je sais qu'il faudra cotiser.",
+    "reactions": {
+      "ðŸ”¥": 14,
+      "ðŸ’€": 28,
+      "ðŸ§¢": 1,
+      "ðŸ˜±": 5
+    },
+    "comments": [],
+    "createdAt": 1797560000000
+  }
+]

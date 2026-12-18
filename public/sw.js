@@ -1,7 +1,12 @@
-const CACHE_NAME = 'tellme-shell-v16';
+const CACHE_NAME = 'tellme-shell-v20';
 const SHELL_ASSETS = [
   '/',
-  '/style.css?v=16',
+  '/style.css?v=20',
+  '/socket.io.min.js',
+  '/offline-packs.js?v=20',
+  '/offline-engine.js?v=20',
+  '/assets.js?v=20',
+  '/app.js?v=20',
   '/icon.svg',
   '/gabao-vision.jpg',
   '/manifest.json'
