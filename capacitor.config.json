@@ -1,10 +1,10 @@
 {
   "appId": "ga.gabaovision.tellme",
   "appName": "TELL ME",
-  "webDir": "public",
+  "webDir": "dist",
   "server": {
-    "url": "https://tell-me-game.onrender.com",
-    "cleartext": false
+    "androidScheme": "https",
+    "allowNavigation": ["tell-me-game.onrender.com", "wa.me", "api.whatsapp.com"]
   },
   "android": {
     "backgroundColor": "#0A0F2C",
